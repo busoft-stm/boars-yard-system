@@ -69,10 +69,12 @@ type SmartYardContextValue = {
   infraAlerts: InfraAlert[]
   infraOpsKpis: ReturnType<typeof computeInfraOpsKpis>
   oemIntegrations: OemIntegration[]
+  syncOemIntegration: (integrationId: string) => void
   smartAlerts: SmartAlert[]
   aiRecommendations: typeof seedAiRecommendations
   kpis: ReturnType<typeof computeSmartKpis>
   getDeviceForTrailer: (trailerNumber: string) => UnifiedSmartDevice | undefined
+  getDevicesForTrailer: (trailerNumber: string) => UnifiedSmartDevice[]
   getDeviceById: (id: string) => UnifiedSmartDevice | undefined
   getInfraById: (id: string) => YardInfraAsset | undefined
   historyForDevice: (deviceId: string) => DeviceHistoryEvent[]
@@ -104,6 +106,8 @@ type SmartYardContextValue = {
     firmwareVersion?: string
     serialNumber?: string
     note?: string
+    lat?: number
+    lng?: number
   }) => Promise<YardInfraAsset>
   updateInfraDevice: (
     id: string,
@@ -141,7 +145,38 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
   const [infraAlerts, setInfraAlerts] = useState(() =>
     structuredClone(seedInfraAlerts),
   )
-  const [oemIntegrations] = useState(() => structuredClone(seedOemIntegrations))
+  const [oemIntegrations, setOemIntegrations] = useState(() =>
+    structuredClone(seedOemIntegrations),
+  )
+
+  const syncOemIntegration = useCallback((integrationId: string) => {
+    const stamp = formatUsTime(new Date())
+    setOemIntegrations((prev) =>
+      prev.map((integration) => {
+        if (integration.id !== integrationId) return integration
+        const polled =
+          integration.id === 'oem-tk'
+            ? 'BH Thermo King fleet'
+            : integration.id === 'oem-carrier'
+              ? 'Carrier Lynx fleet'
+              : 'OTM shipment register'
+        return {
+          ...integration,
+          lastSync: 'Just now',
+          connectionStatus: 'connected',
+          apiHealth: 'online',
+          logs: [
+            {
+              time: stamp,
+              level: 'info',
+              message: `Manual sync complete · ${polled} · ${integration.connectedTrailers} units`,
+            },
+            ...integration.logs.slice(0, 9),
+          ],
+        }
+      }),
+    )
+  }, [])
   const [smartAlertsSeed] = useState(() => structuredClone(seedSmartAlerts))
 
   const smartAlerts = useMemo(
@@ -162,6 +197,14 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
   const getDeviceForTrailer = useCallback(
     (trailerNumber: string) =>
       devices.find((d) => d.assignedTrailer === trailerNumber),
+    [devices],
+  )
+
+  const getDevicesForTrailer = useCallback(
+    (trailerNumber: string) =>
+      devices
+        .filter((d) => d.assignedTrailer === trailerNumber)
+        .sort((a, b) => a.id.localeCompare(b.id)),
     [devices],
   )
 
@@ -365,6 +408,8 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
       firmwareVersion?: string
       serialNumber?: string
       note?: string
+      lat?: number
+      lng?: number
     }) => {
       const name = input.name.trim()
       if (!name) throw new Error('Name is required.')
@@ -373,8 +418,29 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
       if (!location) throw new Error('Location is required.')
       const status = input.status ?? 'online'
       const id = `INF-${Date.now().toString(36).toUpperCase()}`
-      const x = 15 + Math.round(Math.random() * 70)
-      const y = 20 + Math.round(Math.random() * 55)
+      const hasGps =
+        typeof input.lat === 'number' &&
+        Number.isFinite(input.lat) &&
+        typeof input.lng === 'number' &&
+        Number.isFinite(input.lng)
+      const x = hasGps
+        ? Math.min(
+            95,
+            Math.max(
+              5,
+              50 + ((input.lng! - YARD_GPS_ORIGIN.lng) / 0.00022) * 10,
+            ),
+          )
+        : 15 + Math.round(Math.random() * 70)
+      const y = hasGps
+        ? Math.min(
+            95,
+            Math.max(
+              5,
+              50 - ((input.lat! - YARD_GPS_ORIGIN.lat) / 0.00014) * 10,
+            ),
+          )
+        : 20 + Math.round(Math.random() * 55)
       const firmware = input.firmwareVersion?.trim()
       const serial = input.serialNumber?.trim()
       const coverage =
@@ -395,6 +461,7 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
         x,
         y,
         enabled: status !== 'disabled',
+        ...(hasGps ? { lat: input.lat, lng: input.lng } : {}),
         ...(firmware ? { firmwareVersion: firmware } : {}),
         ...(serial ? { serialNumber: serial } : {}),
         ...(coverage !== undefined ? { coverageRadius: coverage } : {}),
@@ -634,10 +701,12 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
     infraAlerts,
     infraOpsKpis,
     oemIntegrations,
+    syncOemIntegration,
     smartAlerts,
     aiRecommendations: seedAiRecommendations,
     kpis,
     getDeviceForTrailer,
+    getDevicesForTrailer,
     getDeviceById,
     getInfraById,
     historyForDevice,

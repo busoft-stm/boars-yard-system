@@ -21,6 +21,8 @@ import {
 } from '../exceptions/playbooks'
 import { ROLE_META } from '../data/users'
 import type { Trailer } from '../data/trailers'
+import { deriveTelemetrySource } from '../data/trailers'
+import { TelemetrySourceBadge } from '../components/OemBadges'
 
 function statusBadgeClass(status: ExceptionStatus) {
   if (status === 'resolved') return 'ok'
@@ -363,6 +365,16 @@ export function AlertsPage() {
                       <span className="trailer-meta">
                         {pb.title} · SLA {row.slaMin}m ·{' '}
                         <StatusBadge status={trailer.tempStatus} />
+                        {deriveTelemetrySource(trailer) === 'thermo_king' ||
+                        deriveTelemetrySource(trailer) === 'carrier_lynx' ? (
+                          <>
+                            {' '}
+                            <TelemetrySourceBadge
+                              source={deriveTelemetrySource(trailer)}
+                              compact
+                            />
+                          </>
+                        ) : null}
                       </span>
                       <PlaybookStepper current={row.playbookStep} />
                     </div>

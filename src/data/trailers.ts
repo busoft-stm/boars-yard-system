@@ -200,6 +200,20 @@ export type TrailerType = 'reefer' | 'dry' | 'multi_temp'
 export type TrailerLengthFt = number
 export type ReeferBrand = 'thermo_king' | 'carrier' | 'none'
 
+/** Demo: where cold-chain readings come from. */
+export type TelemetrySource =
+  | 'thermo_king'
+  | 'carrier_lynx'
+  | 'device'
+  | 'manual'
+
+export const TELEMETRY_SOURCE_META: Record<TelemetrySource, string> = {
+  thermo_king: 'TracKing',
+  carrier_lynx: 'Lynx Fleet',
+  device: 'Trailer device',
+  manual: 'Manual',
+}
+
 /** Common NA lengths shown in the length picker. */
 export const TRAILER_LENGTH_PRESETS = [28, 40, 45, 48, 53] as const
 
@@ -247,6 +261,12 @@ export interface Trailer {
   lengthFt: TrailerLengthFt
   /** Master: OEM reefer brand (None for dry / no unit) */
   reeferBrand: ReeferBrand
+  /** Demo: OEM telematics feed when telemetry is enabled. */
+  telemetrySource?: TelemetrySource
+  /** Demo: Thermo King / Carrier unit id in OEM fleet. */
+  oemUnitId?: string
+  /** Demo: relative label for last OEM poll (e.g. "48 sec ago"). */
+  oemLastSync?: string
   /** Master: default setpoint applied for this asset */
   defaultSetpoint: number | null
   /** Master: home distribution center */
@@ -347,6 +367,33 @@ export const SITE = {
   asOf: 'Tue, Jul 14, 2026 · 2:14 PM ET',
 }
 
+export function defaultOemUnitId(
+  t: Pick<Trailer, 'number' | 'reeferBrand'>,
+): string | undefined {
+  const digits = t.number.replace(/\D/g, '').padStart(5, '0').slice(-5)
+  if (t.reeferBrand === 'thermo_king') return `TK-${digits}`
+  if (t.reeferBrand === 'carrier') return `LX-${digits}`
+  return undefined
+}
+
+export function deriveTelemetrySource(
+  t: Pick<Trailer, 'telemetry' | 'reeferBrand' | 'telemetrySource'>,
+): TelemetrySource {
+  if (t.telemetrySource) return t.telemetrySource
+  if (!t.telemetry) return 'manual'
+  if (t.reeferBrand === 'thermo_king') return 'thermo_king'
+  if (t.reeferBrand === 'carrier') return 'carrier_lynx'
+  return 'device'
+}
+
+export function isThermoKingConnected(t: Trailer) {
+  return deriveTelemetrySource(t) === 'thermo_king' && t.telemetry
+}
+
+export function telemetrySourceLabel(t: Trailer) {
+  return TELEMETRY_SOURCE_META[deriveTelemetrySource(t)]
+}
+
 /** Fill master fields for older IndexedDB / partial rows. */
 export function withMasterDefaults(t: Trailer): Trailer {
   const telemetry = t.telemetry
@@ -373,6 +420,21 @@ export function withMasterDefaults(t: Trailer): Trailer {
   const dockPhase: DockPhase =
     status === 'At dock' ? (t.dockPhase ?? 'complete') : 'idle'
 
+  const telemetrySource = deriveTelemetrySource({
+    ...t,
+    reeferBrand,
+    telemetry,
+  })
+  const oemUnitId =
+    t.oemUnitId ?? defaultOemUnitId({ number: t.number, reeferBrand })
+  const oemLastSync =
+    t.oemLastSync ??
+    (telemetrySource === 'thermo_king' || telemetrySource === 'carrier_lynx'
+      ? telemetry
+        ? '48 sec ago'
+        : undefined
+      : undefined)
+
   return applyLiveTimingFields({
     ...t,
     status,
@@ -383,6 +445,9 @@ export function withMasterDefaults(t: Trailer): Trailer {
     trailerType,
     lengthFt: t.lengthFt ?? 53,
     reeferBrand,
+    telemetrySource,
+    oemUnitId,
+    oemLastSync,
     defaultSetpoint:
       t.defaultSetpoint !== undefined
         ? t.defaultSetpoint
@@ -1344,6 +1409,9 @@ export type AddTrailerInput = {
   trailerType: TrailerType
   lengthFt: TrailerLengthFt
   reeferBrand: ReeferBrand
+  telemetrySource?: TelemetrySource
+  oemUnitId?: string
+  oemLastSync?: string
   defaultSetpoint: number | null
   homeSite: string
   fleetAssetId?: string

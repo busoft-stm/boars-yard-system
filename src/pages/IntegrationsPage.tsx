@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import { SITE } from '../data/trailers'
+import { useNavigate } from 'react-router-dom'
+import {
+  SITE,
+  deriveTelemetrySource,
+  isThermoKingConnected,
+} from '../data/trailers'
 import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
+import { MaterialIcon } from '../components/MaterialIcon'
+import { useSnackbar } from '../components/Snackbar'
 import type { ConnStatus, OemIntegration } from '../data/smartEnterprise'
 import { useSmartYard } from '../smart/SmartYardContext'
+import { useYard } from '../yard/YardContext'
 
 function connectionBadgeClass(status: OemIntegration['connectionStatus']) {
   if (status === 'connected') return 'ok'
@@ -37,12 +45,16 @@ function systemOwnClass(system: OemIntegration['system']) {
 }
 
 function IntegrationsPageInner() {
-  const { oemIntegrations } = useSmartYard()
+  const navigate = useNavigate()
+  const { trailers, syncOemTelemetry } = useYard()
+  const { oemIntegrations, syncOemIntegration } = useSmartYard()
+  const { success, info, error: showError } = useSnackbar()
   const [systemFilter, setSystemFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [syncFilter, setSyncFilter] = useState('all')
   const [healthFilter, setHealthFilter] = useState('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [syncingId, setSyncingId] = useState<string | null>(null)
 
   const systemOptions = useMemo(
     () => uniqueOptions(oemIntegrations.map((i) => i.system)),
@@ -101,6 +113,37 @@ function IntegrationsPageInner() {
   }, [oemIntegrations])
 
   const selected = oemIntegrations.find((i) => i.id === selectedId)
+
+  const linkedTrailers = useMemo(() => {
+    if (!selected) return []
+    if (selected.id === 'oem-tk') {
+      return trailers.filter(isThermoKingConnected)
+    }
+    if (selected.id === 'oem-carrier') {
+      return trailers.filter(
+        (t) => deriveTelemetrySource(t) === 'carrier_lynx' && t.telemetry,
+      )
+    }
+    return trailers.filter((t) => t.status !== 'Departed')
+  }, [selected, trailers])
+
+  async function handleSync(integration: OemIntegration) {
+    setSyncingId(integration.id)
+    info(`Syncing ${integration.system}…`)
+    try {
+      syncOemIntegration(integration.id)
+      if (integration.id === 'oem-tk') {
+        await syncOemTelemetry('thermo_king')
+      } else if (integration.id === 'oem-carrier') {
+        await syncOemTelemetry('carrier_lynx')
+      }
+      success(`${integration.system} sync complete.`)
+    } catch {
+      showError(`${integration.system} sync failed.`)
+    } finally {
+      setSyncingId(null)
+    }
+  }
 
   return (
     <div className="page-enter">
@@ -246,7 +289,27 @@ function IntegrationsPageInner() {
       <div className="panel table-wrap" style={{ marginTop: '1rem' }}>
         <div className="panel-head">
           <h2>Integration logs</h2>
-          <span className="panel-meta">{selected?.system ?? '—'}</span>
+          <div className="btn-row">
+            {selected ? (
+              <button
+                type="button"
+                className={`btn btn-otm-sync${syncingId === selected.id ? ' is-syncing' : ''}`}
+                onClick={() => void handleSync(selected)}
+                disabled={syncingId === selected.id}
+                aria-busy={syncingId === selected.id}
+              >
+                <MaterialIcon
+                  name="sync"
+                  size={18}
+                  className={
+                    syncingId === selected.id ? 'btn-otm-sync-spin' : ''
+                  }
+                />
+                {syncingId === selected.id ? 'Syncing…' : 'Sync now'}
+              </button>
+            ) : null}
+            <span className="panel-meta">{selected?.system ?? '—'}</span>
+          </div>
         </div>
         <table>
           <thead>
@@ -292,6 +355,56 @@ function IntegrationsPageInner() {
           </tbody>
         </table>
       </div>
+
+      {selected && selected.id !== 'oem-otm' ? (
+        <div className="panel table-wrap" style={{ marginTop: '1rem' }}>
+          <div className="panel-head">
+            <h2>Connected trailers</h2>
+            <span className="panel-meta">
+              {linkedTrailers.length} units on {selected.system}
+            </span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>
+                  <PlainHeader>Trailer</PlainHeader>
+                </th>
+                <th>
+                  <PlainHeader>OEM unit</PlainHeader>
+                </th>
+                <th>
+                  <PlainHeader>Location</PlainHeader>
+                </th>
+                <th>
+                  <PlainHeader>Last OEM sync</PlainHeader>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {linkedTrailers.map((t) => (
+                <tr
+                  key={t.id}
+                  onClick={() => navigate(`/trailer/${t.id}`)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <td className="trailer-id">{t.number}</td>
+                  <td className="mono">{t.oemUnitId ?? '—'}</td>
+                  <td className="mono">{t.slot ?? t.dockDoor ?? 'Gate'}</td>
+                  <td className="trailer-meta">{t.oemLastSync ?? '—'}</td>
+                </tr>
+              ))}
+              {!linkedTrailers.length ? (
+                <tr>
+                  <td colSpan={4} className="empty">
+                    No trailers linked to this feed.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
 
       <div className="cta-strip" style={{ marginTop: '1rem' }}>
         <div>

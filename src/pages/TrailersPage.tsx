@@ -10,9 +10,12 @@ import {
   lengthToPreset,
   isOnSite,
   trailerNeedsDock,
+  deriveTelemetrySource,
+  defaultOemUnitId,
   type AddTrailerInput,
   type Ownership,
   type ReeferBrand,
+  type TelemetrySource,
   type TempStatus,
   type Trailer,
   type TrailerLengthFt,
@@ -46,6 +49,7 @@ import { useConfirmDialog } from '../components/ConfirmDialog'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useSnackbar } from '../components/Snackbar'
 import { MaterialIcon } from '../components/MaterialIcon'
+import { TrailerTelemetryBadges } from '../components/OemBadges'
 import { useYard } from '../yard/YardContext'
 import { useDevices } from '../devices/DevicesContext'
 import { useSmartYard } from '../smart/SmartYardContext'
@@ -68,6 +72,16 @@ const yardStatuses: TrailerStatus[] = LIFECYCLE_TRAILER_STATUSES
 
 const tempStatuses: TempStatus[] = ['ok', 'warn', 'critical', 'offline', 'na']
 
+function defaultSourceForForm(
+  brand: ReeferBrand,
+  tel: boolean,
+): TelemetrySource {
+  if (!tel) return 'manual'
+  if (brand === 'thermo_king') return 'thermo_king'
+  if (brand === 'carrier') return 'carrier_lynx'
+  return 'device'
+}
+
 function canMapSmartDevice(d: UnifiedSmartDevice, trailerNumber: string) {
   if (d.lifecycle === 'lost' || d.lifecycle === 'retired') return false
   if (d.lifecycle === 'maintenance' && d.assignedTrailer !== trailerNumber)
@@ -88,7 +102,7 @@ export function TrailersPage() {
   const { remapTrailerNumber } = useDevices()
   const {
     devices: smartDevices,
-    getDeviceForTrailer,
+    getDevicesForTrailer,
     assignDeviceToTrailer,
     unassignDevice,
   } = useSmartYard()
@@ -112,9 +126,9 @@ export function TrailersPage() {
   const [statusTrailerId, setStatusTrailerId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const [selectedSmartDeviceId, setSelectedSmartDeviceId] = useState<
-    string | null
-  >(null)
+  const [selectedSmartDeviceIds, setSelectedSmartDeviceIds] = useState<string[]>(
+    [],
+  )
 
   const [number, setNumber] = useState('')
   const [ownership, setOwnership] = useState<Ownership>('bh')
@@ -125,6 +139,9 @@ export function TrailersPage() {
   const [lengthPreset, setLengthPreset] = useState<TrailerLengthPreset>(53)
   const [lengthOther, setLengthOther] = useState('')
   const [reeferBrand, setReeferBrand] = useState<ReeferBrand>('thermo_king')
+  const [telemetrySource, setTelemetrySource] =
+    useState<TelemetrySource>('thermo_king')
+  const [oemUnitId, setOemUnitId] = useState('')
   const [defaultSetpoint, setDefaultSetpoint] = useState('34')
   const [homeSite, setHomeSite] = useState(SITE.name)
   const [fleetAssetId, setFleetAssetId] = useState('')
@@ -231,9 +248,9 @@ export function TrailersPage() {
   const rows = useMemo(() => {
     return trailers
       .filter((t) => {
-        const smart = getDeviceForTrailer(t.number)
+        const mapped = getDevicesForTrailer(t.number)
         const hay =
-          `${t.number} ${t.carrier} ${t.slot ?? ''} ${t.product} ${t.status} ${t.recordStatus} ${t.trailerType} ${t.fleetAssetId ?? ''} ${t.homeSite} ${smart?.id ?? ''} ${smart?.deviceType ?? ''}`.toLowerCase()
+          `${t.number} ${t.carrier} ${t.slot ?? ''} ${t.product} ${t.status} ${t.recordStatus} ${t.trailerType} ${t.fleetAssetId ?? ''} ${t.homeSite} ${mapped.map((d) => `${d.id} ${d.deviceType}`).join(' ')}`.toLowerCase()
         if (q && !hay.includes(q.toLowerCase())) return false
 
         if (trailerFilter !== 'all') {
@@ -251,9 +268,9 @@ export function TrailersPage() {
           return false
         if (devicesFilter !== 'all') {
           if (devicesFilter === 'none' || devicesFilter === 'available_map') {
-            if (smart) return false
+            if (mapped.length) return false
           } else if (devicesFilter === 'has') {
-            if (!smart) return false
+            if (!mapped.length) return false
           }
         }
         if (tempFilter !== 'all' && t.tempStatus !== tempFilter) return false
@@ -269,7 +286,7 @@ export function TrailersPage() {
     devicesFilter,
     tempFilter,
     trailers,
-    getDeviceForTrailer,
+    getDevicesForTrailer,
   ])
 
   const filterKey = `${q}|${trailerFilter}|${recordFilter}|${yardStatusFilter}|${locationFilter}|${devicesFilter}|${tempFilter}`
@@ -286,6 +303,8 @@ export function TrailersPage() {
     setLengthPreset(53)
     setLengthOther('')
     setReeferBrand('thermo_king')
+    setTelemetrySource('thermo_king')
+    setOemUnitId('')
     setDefaultSetpoint('34')
     setHomeSite(SITE.name)
     setFleetAssetId('')
@@ -298,7 +317,7 @@ export function TrailersPage() {
     setTelemetry(true)
     setTempStatus('ok')
     setReeferAlarm(false)
-    setSelectedSmartDeviceId(null)
+    setSelectedSmartDeviceIds([])
     setError('')
     setFormOpen(true)
   }
@@ -314,6 +333,8 @@ export function TrailersPage() {
     setLengthPreset(lengthToPreset(t.lengthFt))
     setLengthOther(lengthToPreset(t.lengthFt) === 'other' ? String(t.lengthFt) : '')
     setReeferBrand(t.reeferBrand)
+    setTelemetrySource(deriveTelemetrySource(t))
+    setOemUnitId(t.oemUnitId ?? '')
     setDefaultSetpoint(
       t.defaultSetpoint == null ? '' : String(t.defaultSetpoint),
     )
@@ -330,7 +351,9 @@ export function TrailersPage() {
     setTelemetry(t.telemetry)
     setTempStatus(t.tempStatus)
     setReeferAlarm(t.reeferAlarm)
-    setSelectedSmartDeviceId(getDeviceForTrailer(t.number)?.id ?? null)
+    setSelectedSmartDeviceIds(
+      getDevicesForTrailer(t.number).map((d) => d.id),
+    )
     setError('')
     setFormOpen(true)
   }
@@ -343,6 +366,8 @@ export function TrailersPage() {
       setTempStatus('ok')
       setTrailerType('reefer')
       setReeferBrand('thermo_king')
+      setTelemetrySource('thermo_king')
+      setOemUnitId('')
       setDefaultSetpoint('34')
       setSetpoint('34')
     } else {
@@ -353,7 +378,8 @@ export function TrailersPage() {
       setSetpoint('')
       setFuelPct('')
       setReeferBrand('none')
-      setDefaultSetpoint('')
+      setTelemetrySource('manual')
+      setOemUnitId('')
     }
   }
 
@@ -362,6 +388,8 @@ export function TrailersPage() {
     if (next === 'dry') {
       setReeferBrand('none')
       setTelemetry(false)
+      setTelemetrySource('manual')
+      setOemUnitId('')
       setTempStatus('na')
       setDefaultSetpoint('')
       setSetpoint('')
@@ -369,7 +397,9 @@ export function TrailersPage() {
       setFuelPct('')
       setReeferAlarm(false)
     } else if (reeferBrand === 'none') {
-      setReeferBrand(ownership === 'bh' ? 'thermo_king' : 'carrier')
+      const brand = ownership === 'bh' ? 'thermo_king' : 'carrier'
+      setReeferBrand(brand)
+      setTelemetrySource(defaultSourceForForm(brand, telemetry))
     }
   }
 
@@ -378,10 +408,21 @@ export function TrailersPage() {
     if (next === 'none') {
       setTelemetry(false)
       setTempStatus('na')
-    } else if (!telemetry) {
-      setTelemetry(true)
-      if (tempStatus === 'na') setTempStatus('ok')
-      if (!defaultSetpoint) setDefaultSetpoint('34')
+      setTelemetrySource('manual')
+      setOemUnitId('')
+    } else {
+      const tel = telemetry || tempStatus === 'na'
+      if (!telemetry) {
+        setTelemetry(true)
+        if (tempStatus === 'na') setTempStatus('ok')
+        if (!defaultSetpoint) setDefaultSetpoint('34')
+      }
+      const src = defaultSourceForForm(next, tel || true)
+      setTelemetrySource(src)
+      setOemUnitId(
+        defaultOemUnitId({ number: number.trim() || 'BH-0000', reeferBrand: next }) ??
+          '',
+      )
     }
   }
 
@@ -429,10 +470,27 @@ export function TrailersPage() {
     }
 
     const nextNumber = number.trim().toUpperCase()
+    const resolvedSource = telemetry
+      ? telemetrySource
+      : ('manual' as TelemetrySource)
+    const resolvedOemUnit =
+      resolvedSource === 'thermo_king' || resolvedSource === 'carrier_lynx'
+        ? oemUnitId.trim() ||
+          defaultOemUnitId({ number: nextNumber, reeferBrand }) ||
+          undefined
+        : undefined
     const masterPatch = {
       trailerType,
       lengthFt,
       reeferBrand,
+      telemetrySource: resolvedSource,
+      oemUnitId: resolvedOemUnit,
+      oemLastSync:
+        resolvedSource === 'thermo_king' || resolvedSource === 'carrier_lynx'
+          ? telemetry
+            ? '48 sec ago'
+            : undefined
+          : undefined,
       defaultSetpoint: parsedDefaultSetpoint,
       homeSite: homeSite.trim() || SITE.name,
       fleetAssetId: fleetAssetId.trim() || undefined,
@@ -533,21 +591,33 @@ export function TrailersPage() {
     trailerId: string,
     location: string,
   ) {
-    const current = getDeviceForTrailer(trailerNumber)
-    if (current && current.id !== selectedSmartDeviceId) {
-      await unassignDevice(current.id)
+    const currentlyMapped = getDevicesForTrailer(trailerNumber)
+    const selected = new Set(selectedSmartDeviceIds)
+
+    for (const device of currentlyMapped) {
+      if (!selected.has(device.id)) {
+        await unassignDevice(device.id)
+      }
     }
-    if (
-      selectedSmartDeviceId &&
-      (!current || current.id !== selectedSmartDeviceId)
-    ) {
-      await assignDeviceToTrailer(
-        selectedSmartDeviceId,
-        trailerNumber,
-        trailerId,
-        location,
-      )
+
+    for (const deviceId of selectedSmartDeviceIds) {
+      if (!currentlyMapped.some((d) => d.id === deviceId)) {
+        await assignDeviceToTrailer(
+          deviceId,
+          trailerNumber,
+          trailerId,
+          location,
+        )
+      }
     }
+  }
+
+  function toggleSmartDevice(deviceId: string) {
+    setSelectedSmartDeviceIds((prev) =>
+      prev.includes(deviceId)
+        ? prev.filter((id) => id !== deviceId)
+        : [...prev, deviceId],
+    )
   }
 
   async function handleOtmSync() {
@@ -686,7 +756,7 @@ export function TrailersPage() {
           </thead>
           <tbody>
             {pagination.paginatedItems.map((t) => {
-              const smart = getDeviceForTrailer(t.number)
+              const mappedDevices = getDevicesForTrailer(t.number)
               return (
                 <tr key={t.id}>
                   <td>
@@ -701,6 +771,9 @@ export function TrailersPage() {
                           <OwnBadge ownership={t.ownership} /> ·{' '}
                           {TRAILER_TYPE_META[t.trailerType]} · {t.lengthFt}′ ·{' '}
                           {t.carrier}
+                        </span>
+                        <span className="trailer-meta oem-badge-row-wrap">
+                          <TrailerTelemetryBadges trailer={t} compact />
                         </span>
                       </div>
                     </button>
@@ -732,11 +805,15 @@ export function TrailersPage() {
                   </td>
                   <td className="mono">{trailerLocation(t)}</td>
                   <td>
-                    {smart ? (
+                    {mappedDevices.length ? (
                       <div className="trailer-cell">
-                        <span className="trailer-id">{smart.id}</span>
+                        <span className="trailer-id">
+                          {mappedDevices.map((d) => d.id).join(', ')}
+                        </span>
                         <span className="trailer-meta">
-                          {smart.deviceType} · {LIFECYCLE_META[smart.lifecycle]}
+                          {mappedDevices.length === 1
+                            ? `${mappedDevices[0].deviceType} · ${LIFECYCLE_META[mappedDevices[0].lifecycle]}`
+                            : `${mappedDevices.length} devices mapped`}
                         </span>
                       </div>
                     ) : (
@@ -1011,6 +1088,40 @@ export function TrailersPage() {
                       )}
                     </select>
                   </label>
+                  {reeferBrand === 'thermo_king' ? (
+                    <label className="field">
+                      <span>Thermo King unit ID</span>
+                      <input
+                        className="search"
+                        value={oemUnitId}
+                        onChange={(e) => setOemUnitId(e.target.value)}
+                        placeholder={
+                          defaultOemUnitId({
+                            number: number.trim() || 'BH-0000',
+                            reeferBrand,
+                          }) ?? 'TK-00000'
+                        }
+                        disabled={trailerType === 'dry'}
+                      />
+                    </label>
+                  ) : null}
+                  {reeferBrand === 'carrier' ? (
+                    <label className="field">
+                      <span>Carrier Lynx unit ID</span>
+                      <input
+                        className="search"
+                        value={oemUnitId}
+                        onChange={(e) => setOemUnitId(e.target.value)}
+                        placeholder={
+                          defaultOemUnitId({
+                            number: number.trim() || 'BH-0000',
+                            reeferBrand,
+                          }) ?? 'LX-00000'
+                        }
+                        disabled={trailerType === 'dry'}
+                      />
+                    </label>
+                  ) : null}
                   <label className="field">
                     <span>Default setpoint °F</span>
                     <input
@@ -1099,13 +1210,47 @@ export function TrailersPage() {
 
               <div className="form-section">
                 <div className="eyebrow">Cold chain</div>
+                <label className="field">
+                  <span>Telemetry source</span>
+                  <select
+                    className="select"
+                    value={telemetrySource}
+                    onChange={(e) => {
+                      const next = e.target.value as TelemetrySource
+                      setTelemetrySource(next)
+                      setTelemetry(next !== 'manual')
+                      if (next === 'manual') {
+                        setTempStatus('na')
+                        setReeferAlarm(false)
+                      } else if (tempStatus === 'na') {
+                        setTempStatus('ok')
+                      }
+                    }}
+                    disabled={trailerType === 'dry' || reeferBrand === 'none'}
+                  >
+                    {reeferBrand === 'thermo_king' ? (
+                      <option value="thermo_king">Thermo King TracKing</option>
+                    ) : null}
+                    {reeferBrand === 'carrier' ? (
+                      <option value="carrier_lynx">Carrier Lynx Fleet</option>
+                    ) : null}
+                    <option value="device">Trailer device</option>
+                    <option value="manual">Manual only</option>
+                  </select>
+                </label>
                 <label className="check-row">
                   <input
                     type="checkbox"
                     checked={telemetry}
                     onChange={(e) => {
-                      setTelemetry(e.target.checked)
-                      if (!e.target.checked) {
+                      const on = e.target.checked
+                      setTelemetry(on)
+                      setTelemetrySource(
+                        on
+                          ? defaultSourceForForm(reeferBrand, true)
+                          : 'manual',
+                      )
+                      if (!on) {
                         setTempStatus('na')
                         setReeferAlarm(false)
                       } else if (tempStatus === 'na') {
@@ -1114,7 +1259,13 @@ export function TrailersPage() {
                     }}
                     disabled={trailerType === 'dry' || reeferBrand === 'none'}
                   />
-                  <span>Reefer telemetry available</span>
+                  <span>
+                    {reeferBrand === 'thermo_king'
+                      ? 'Connected to Thermo King TracKing'
+                      : reeferBrand === 'carrier'
+                        ? 'Connected to Carrier Lynx'
+                        : 'Reefer telemetry available'}
+                  </span>
                 </label>
                 {editingId ? (
                   <>
@@ -1185,19 +1336,18 @@ export function TrailersPage() {
               <div className="form-section">
                 <div className="eyebrow">Device mapping</div>
                 <p className="role-info-lead" style={{ marginTop: 0 }}>
-                  Map an available Trailer Device from inventory. Features on
-                  this trailer enable only for the selected device&apos;s
-                  capabilities. Only unassigned (or currently mapped) units are
+                  Map one or more Trailer Devices from inventory. Features on
+                  this trailer enable for the combined capabilities of selected
+                  devices. Only unassigned (or currently mapped) units are
                   listed.
                 </p>
                 <div className="device-map-list">
                   {mappableSmartDevices.map((d) => (
                     <label key={d.id} className="check-row device-map-row">
                       <input
-                        type="radio"
-                        name="smart-device-map"
-                        checked={selectedSmartDeviceId === d.id}
-                        onChange={() => setSelectedSmartDeviceId(d.id)}
+                        type="checkbox"
+                        checked={selectedSmartDeviceIds.includes(d.id)}
+                        onChange={() => toggleSmartDevice(d.id)}
                       />
                       <span>
                         <strong>{d.id}</strong>
@@ -1229,14 +1379,14 @@ export function TrailersPage() {
                       </span>
                     </label>
                   ))}
-                  {selectedSmartDeviceId ? (
+                  {selectedSmartDeviceIds.length ? (
                     <button
                       type="button"
                       className="btn btn-ghost"
                       style={{ alignSelf: 'flex-start' }}
-                      onClick={() => setSelectedSmartDeviceId(null)}
+                      onClick={() => setSelectedSmartDeviceIds([])}
                     >
-                      Clear smart device
+                      Clear selected devices
                     </button>
                   ) : null}
                   {!mappableSmartDevices.length ? (

@@ -41,6 +41,7 @@ const links: {
   { to: '/infrastructure', label: 'Infrastructure', icon: 'radar' },
   { to: '/gate', label: 'Gates', icon: 'sensor_door' },
   { to: '/temperature', label: 'Cold Chain', icon: 'ac_unit' },
+  { to: '/integrations', label: 'Integrations', icon: 'hub', adminOnly: true },
   { to: '/analytics', label: 'Analytics', icon: 'analytics' },
 ]
 

@@ -1,14 +1,25 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { SITE, type TempStatus } from '../data/trailers'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  SITE,
+  TELEMETRY_SOURCE_META,
+  deriveTelemetrySource,
+  isThermoKingConnected,
+  type TempStatus,
+  type TelemetrySource,
+} from '../data/trailers'
 import { formatDwellShort } from '../utils/usFormat'
 import { OwnBadge, StatusBadge, formatTemp } from '../components/Badges'
+import { MaterialIcon } from '../components/MaterialIcon'
+import { TelemetrySourceBadge } from '../components/OemBadges'
 import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
+import { useSnackbar } from '../components/Snackbar'
+import { useSmartYard } from '../smart/SmartYardContext'
 import { useYard } from '../yard/YardContext'
 
 const TEMP_LABELS: Record<string, string> = {
@@ -19,14 +30,26 @@ const TEMP_LABELS: Record<string, string> = {
   na: 'N/A',
 }
 
+function oemAlarmHint(t: { reeferAlarm: boolean; tempStatus: TempStatus }) {
+  if (!t.reeferAlarm) return null
+  if (t.tempStatus === 'critical') return 'A-14 · TEMP_HI'
+  return 'E-22 · REEFER'
+}
+
 export function TemperaturePage() {
   const navigate = useNavigate()
-  const { trailers, metrics: c } = useYard()
+  const { trailers, metrics: c, syncOemTelemetry } = useYard()
+  const { syncOemIntegration, oemIntegrations } = useSmartYard()
+  const { success, info, error: showError } = useSnackbar()
   const [trailerFilter, setTrailerFilter] = useState('all')
   const [locationFilter, setLocationFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [sourceFilter, setSourceFilter] = useState('all')
   const [fuelFilter, setFuelFilter] = useState('all')
   const [updatedFilter, setUpdatedFilter] = useState('all')
+  const [tkSyncing, setTkSyncing] = useState(false)
+
+  const tkIntegration = oemIntegrations.find((i) => i.id === 'oem-tk')
 
   const coldChainStats = useMemo(() => {
     const tempMonitoring = trailers.filter(
@@ -40,12 +63,14 @@ export function TemperaturePage() {
       (t) => t.fuelPct != null && t.fuelPct < 25,
     ).length
     const inRange = trailers.filter((t) => t.tempStatus === 'ok').length
+    const thermoKingConnected = trailers.filter(isThermoKingConnected).length
     return {
       tempMonitoring,
       fuelMonitoring,
       reeferHealth,
       lowFuelAlerts,
       inRange,
+      thermoKingConnected,
     }
   }, [trailers])
 
@@ -77,6 +102,15 @@ export function TemperaturePage() {
     [trailers],
   )
 
+  const sourceOptions = useMemo(
+    () =>
+      (Object.keys(TELEMETRY_SOURCE_META) as TelemetrySource[]).map((src) => ({
+        value: src,
+        label: TELEMETRY_SOURCE_META[src],
+      })),
+    [],
+  )
+
   const fuelOptions = useMemo(() => {
     const opts = [{ value: 'none', label: 'No fuel data' }]
     const buckets = [
@@ -106,6 +140,12 @@ export function TemperaturePage() {
         const loc = t.slot ?? t.dockDoor ?? 'Gate'
         if (locationFilter !== 'all' && loc !== locationFilter) return false
         if (statusFilter !== 'all' && t.tempStatus !== statusFilter) return false
+        if (
+          sourceFilter !== 'all' &&
+          deriveTelemetrySource(t) !== sourceFilter
+        ) {
+          return false
+        }
         if (fuelFilter !== 'all') {
           if (fuelFilter === 'none') {
             if (t.fuelPct != null) return false
@@ -139,11 +179,12 @@ export function TemperaturePage() {
     trailerFilter,
     locationFilter,
     statusFilter,
+    sourceFilter,
     fuelFilter,
     updatedFilter,
   ])
 
-  const filterKey = `${trailerFilter}|${locationFilter}|${statusFilter}|${fuelFilter}|${updatedFilter}`
+  const filterKey = `${trailerFilter}|${locationFilter}|${statusFilter}|${sourceFilter}|${fuelFilter}|${updatedFilter}`
   const pagination = usePagination(rows, 10, filterKey)
 
   const tempTrendNote =
@@ -160,6 +201,22 @@ export function TemperaturePage() {
         ? `${Math.round((coldChainStats.fuelMonitoring / c.onSite) * 100)}% fuel telemetry cover`
         : 'Limited fuel data on carrier units'
 
+  async function handleThermoKingSync() {
+    setTkSyncing(true)
+    info('Syncing Thermo King TracKing fleet…')
+    try {
+      syncOemIntegration('oem-tk')
+      await syncOemTelemetry('thermo_king')
+      success(
+        `TracKing sync complete · ${coldChainStats.thermoKingConnected} BH reefers refreshed.`,
+      )
+    } catch {
+      showError('TracKing sync failed. Try again or check Integrations.')
+    } finally {
+      setTkSyncing(false)
+    }
+  }
+
   return (
     <div className="page-enter">
       <div className="page-head">
@@ -167,18 +224,45 @@ export function TemperaturePage() {
           <div className="eyebrow">Cold Chain Monitoring</div>
           <h1>Cold Chain Monitoring</h1>
           <p>
-            Unified temperature, fuel, and reefer health across the yard — track
-            excursions, low-fuel risk, and offline units that feed Exceptions and
-            the priority walk.
+            BH reefers stream setpoint, fuel, and alarms from{' '}
+            <strong>Thermo King TracKing</strong>. Carrier units use Lynx or
+            manual checks until a feed is connected. Exceptions and the walk
+            queue use the same readings.
           </p>
         </div>
-        <div className="meta-chip">
-          <span className="meta-dot" />
-          Live · {SITE.asOf}
+        <div className="page-head-actions">
+          <button
+            type="button"
+            className={`btn btn-otm-sync${tkSyncing ? ' is-syncing' : ''}`}
+            onClick={() => void handleThermoKingSync()}
+            disabled={tkSyncing}
+            aria-busy={tkSyncing}
+            data-tooltip="Pull latest setpoint, fuel, and alarm data from Thermo King TracKing"
+            aria-label="Sync Thermo King TracKing"
+          >
+            <MaterialIcon
+              name="sync"
+              size={18}
+              className={tkSyncing ? 'btn-otm-sync-spin' : ''}
+            />
+            {tkSyncing ? 'Syncing…' : 'Sync TracKing'}
+          </button>
+          <Link to="/integrations" className="btn btn-ghost">
+            Integrations
+          </Link>
+          <div className="meta-chip">
+            <span className="meta-dot" />
+            TracKing · {tkIntegration?.lastSync ?? '—'} · {SITE.asOf}
+          </div>
         </div>
       </div>
 
       <div className="stats stats-6">
+        <div className="stat frost">
+          <div className="stat-label">Thermo King connected</div>
+          <div className="stat-value">{coldChainStats.thermoKingConnected}</div>
+          <div className="stat-note">TracKing live on BH reefers</div>
+        </div>
         <div className="stat">
           <div className="stat-label">Temperature monitoring</div>
           <div className="stat-value">{coldChainStats.tempMonitoring}</div>
@@ -203,11 +287,6 @@ export function TemperaturePage() {
           <div className="stat-label">Temperature excursions</div>
           <div className="stat-value">{c.critical}</div>
           <div className="stat-note">{c.warn} warming</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Trailers watched</div>
-          <div className="stat-value">{c.onSite}</div>
-          <div className="stat-note">{c.offline} no signal / carrier</div>
         </div>
       </div>
 
@@ -250,6 +329,14 @@ export function TemperaturePage() {
                   onChange={setTrailerFilter}
                   searchable
                   searchPlaceholder="Search trailer…"
+                />
+              </th>
+              <th>
+                <ColumnFilterHeader
+                  label="Source"
+                  value={sourceFilter}
+                  options={sourceOptions}
+                  onChange={setSourceFilter}
                 />
               </th>
               <th>
@@ -297,43 +384,57 @@ export function TemperaturePage() {
             </tr>
           </thead>
           <tbody>
-            {pagination.paginatedItems.map((t) => (
-              <tr key={t.id} onClick={() => navigate(`/trailer/${t.id}`)}>
-                <td>
-                  <div className="trailer-cell">
-                    <span className="trailer-id">{t.number}</span>
-                    <span className="trailer-meta">
-                      <OwnBadge ownership={t.ownership} /> · {t.carrier}
-                    </span>
-                  </div>
-                </td>
-                <td className="mono">{t.slot ?? t.dockDoor ?? 'Gate'}</td>
-                <td>
-                  <div className="temp-cell">
-                    <span className="temp-main">{formatTemp(t.actual)}</span>
-                    <span className="temp-sub">
-                      Set {t.setpoint == null ? '—' : `${t.setpoint}°F`}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <StatusBadge status={t.tempStatus} />
-                  {t.reeferAlarm ? (
-                    <div className="temp-sub" style={{ marginTop: 6 }}>
-                      Reefer alarm
+            {pagination.paginatedItems.map((t) => {
+              const source = deriveTelemetrySource(t)
+              const alarmHint = oemAlarmHint(t)
+              return (
+                <tr key={t.id} onClick={() => navigate(`/trailer/${t.id}`)}>
+                  <td>
+                    <div className="trailer-cell">
+                      <span className="trailer-id">{t.number}</span>
+                      <span className="trailer-meta">
+                        <OwnBadge ownership={t.ownership} /> · {t.carrier}
+                        {t.oemUnitId ? ` · ${t.oemUnitId}` : ''}
+                      </span>
                     </div>
-                  ) : null}
-                </td>
-                <td className="mono">
-                  {t.fuelPct == null ? '—' : `${t.fuelPct}%`}
-                </td>
-                <td className="mono">{formatDwellShort(t.dwellHours)}</td>
-                <td className="trailer-meta">{t.lastUpdate}</td>
-              </tr>
-            ))}
+                  </td>
+                  <td>
+                    <TelemetrySourceBadge source={source} compact />
+                    {t.oemLastSync && source === 'thermo_king' ? (
+                      <div className="trailer-meta" style={{ marginTop: 4 }}>
+                        OEM {t.oemLastSync}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="mono">{t.slot ?? t.dockDoor ?? 'Gate'}</td>
+                  <td>
+                    <div className="temp-cell">
+                      <span className="temp-main">{formatTemp(t.actual)}</span>
+                      <span className="temp-sub">
+                        Set {t.setpoint == null ? '—' : `${t.setpoint}°F`}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <StatusBadge status={t.tempStatus} />
+                    {t.reeferAlarm ? (
+                      <div className="temp-sub" style={{ marginTop: 6 }}>
+                        Reefer alarm
+                        {alarmHint ? ` · ${alarmHint}` : ''}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="mono">
+                    {t.fuelPct == null ? '—' : `${t.fuelPct}%`}
+                  </td>
+                  <td className="mono">{formatDwellShort(t.dwellHours)}</td>
+                  <td className="trailer-meta">{t.lastUpdate}</td>
+                </tr>
+              )
+            })}
             {!rows.length ? (
               <tr>
-                <td colSpan={7} className="empty">
+                <td colSpan={8} className="empty">
                   No trailers match the column filters.
                 </td>
               </tr>

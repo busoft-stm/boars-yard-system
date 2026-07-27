@@ -17,6 +17,7 @@ import {
   RESERVED_ZONE_IDS,
   zoneFromSlotLabel,
   withMasterDefaults,
+  deriveTelemetrySource,
   yardMetrics as computeMetrics,
   DEFAULT_YARD_LAYOUT,
   SITE,
@@ -115,6 +116,8 @@ type YardContextValue = {
     options?: AddTrailerOptions,
   ) => Promise<Trailer>
   updateTrailer: (id: string, patch: Partial<Trailer>) => Promise<Trailer | null>
+  /** Demo: refresh OEM-linked trailer telemetry after an integration sync. */
+  syncOemTelemetry: (source: 'thermo_king' | 'carrier_lynx') => Promise<void>
   setTrailerStatus: (id: string, status: Trailer['status']) => Promise<void>
   setTrailerOpsHold: (id: string, opsHold: OpsHold) => Promise<void>
   setDockPhase: (id: string, dockPhase: DockPhase) => Promise<Trailer>
@@ -538,6 +541,26 @@ export function YardProvider({ children }: { children: ReactNode }) {
       }
       await refresh()
       return next
+    },
+    [refresh],
+  )
+
+  const syncOemTelemetry = useCallback(
+    async (source: 'thermo_king' | 'carrier_lynx') => {
+      await runTelemetryTick()
+      const rows = await db.trailers.toArray()
+      await db.transaction('rw', db.trailers, async () => {
+        for (const row of rows) {
+          const t = normalizeTrailer(row)
+          if (deriveTelemetrySource(t) !== source) continue
+          await db.trailers.put({
+            ...t,
+            oemLastSync: 'Just now',
+            ...liveTouch(),
+          })
+        }
+      })
+      await refresh()
     },
     [refresh],
   )
@@ -1334,6 +1357,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
     checkInEligible,
     addTrailer,
     updateTrailer,
+    syncOemTelemetry,
     setTrailerStatus,
     setTrailerOpsHold,
     setDockPhase,

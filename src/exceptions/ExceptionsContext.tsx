@@ -11,6 +11,7 @@ import { useYard } from '../yard/YardContext'
 import { useUsers } from '../users/UsersContext'
 import { type UserRole } from '../data/users'
 import type { Trailer } from '../data/trailers'
+import { deriveTelemetrySource } from '../data/trailers'
 import { useSmartYard } from '../smart/SmartYardContext'
 import type { UnifiedSmartDevice } from '../data/smartEnterprise'
 import {
@@ -53,6 +54,13 @@ type IssueSeed = Pick<
   'id' | 'trailerId' | 'reason' | 'severity' | 'slaMin' | 'playbook'
 >
 
+function oemSourceNote(t: Trailer) {
+  const src = deriveTelemetrySource(t)
+  if (src === 'thermo_king') return ' · TracKing'
+  if (src === 'carrier_lynx') return ' · Lynx'
+  return ''
+}
+
 function issuesForTrailer(
   t: Trailer,
   device?: UnifiedSmartDevice | null,
@@ -66,7 +74,7 @@ function issuesForTrailer(
       issues.push({
         id: `${t.id}:temp`,
         trailerId: t.id,
-        reason: 'Temperature excursion',
+        reason: `Temperature excursion${oemSourceNote(t)}`,
         severity: 'critical',
         slaMin: 15,
         playbook: 'temperature',
@@ -75,7 +83,7 @@ function issuesForTrailer(
       issues.push({
         id: `${t.id}:temp`,
         trailerId: t.id,
-        reason: 'Warming toward threshold',
+        reason: `Warming toward threshold${oemSourceNote(t)}`,
         severity: 'warn',
         slaMin: 45,
         playbook: 'temperature',
@@ -148,7 +156,7 @@ function issuesForTrailer(
     issues.push({
       id: `${t.id}:alarm`,
       trailerId: t.id,
-      reason: 'Reefer alarm',
+      reason: `Reefer alarm${oemSourceNote(t)}`,
       severity: 'critical',
       slaMin: 15,
       playbook: 'reefer',

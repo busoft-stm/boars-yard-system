@@ -1,0 +1,88 @@
+SMART YARD — DEMO WALKTHROUGH
+=============================
+
+Login: alex.rivera@boarshead.com / yard-demo
+Use trailer: BH-4412
+
+
+INTRO
+-----
+Say: Welcome to the Smart Yard demo for Boar's Head Groveport. This is one
+app for the whole yard — gate, parking, docks, and trailer temperature.
+We're logged in as Admin. The main thing we watch is trailer temperature.
+We still use OTM for shipments and Thermo King for reefer readings — Smart
+Yard brings that together. We'll follow trailer BH-4412 through the demo.
+
+
+DASHBOARD
+---------
+Say: This is the morning home screen. You see trailers on site, temperature
+problems, open alerts, gate activity, and charts for dwell and fuel. Look
+for BH-4412 in the hot list — that's our cold-chain issue today. One place
+instead of checking radio, spreadsheets, and a separate reefer portal.
+
+
+COLD CHAIN
+----------
+Say: This page shows live trailer temperatures and fuel. BH reefers get data
+from Thermo King TracKing. Click Sync TracKing to refresh. Filter by
+TracKing source and find BH-4412 — high temp, reefer alarm, below setpoint.
+Open it to see the Thermo King unit ID, last sync, fuel level, and alarm
+codes. Carrier trailers may show Lynx or need a manual check.
+
+
+EXCEPTIONS
+----------
+Say: When something goes wrong it becomes a task here, not just an alert.
+Find BH-4412 — temperature excursion from TracKing. Assign it to Sam in QA.
+Each row has steps to follow and an SLA. QA handles temp issues, yard ops
+handles moves, gate handles check-in — all from the same trailer record.
+
+
+TRAILERS
+----------
+Say: Master list of every trailer on or off site. Click Sync from OTM for
+latest shipment info. Open BH-4412 — yard status, slot location, temp, and
+devices on the trailer. In Edit you see reefer brand Thermo King, unit ID,
+TracKing as the data source, and which yard devices are mapped. OTM tells
+us who arrived, TracKing tells us if the reefer is OK, devices tell us
+where it is in the yard.
+
+
+INFRASTRUCTURE
+--------------
+Say: Fixed equipment in the yard — gate readers, BLE anchors, gateways —
+shown on a map with the yard boundary. Click a marker for name, type,
+online status, and health. Gate readers ID trailers at the lane. BLE helps
+with slot position. This is site gear, not the units on each trailer.
+
+
+TRAILER DEVICES
+---------------
+Say: Rechargeable units that go on trailers — for gate ID, GPS, slot
+position, or backup temp. Each has a lifecycle: available, on a trailer,
+charging, or maintenance. Capabilities like RFID, BLE, and temperature
+control which features and alerts apply.
+
+
+INTEGRATIONS
+------------
+Say: Admin view of external feeds. Thermo King TracKing for BH reefers,
+Carrier Lynx for carrier units, OTM for shipments. Click Sync now on
+TracKing, check the logs, and see the connected trailers list including
+BH-4412. Smart Yard reads from these systems — it does not replace them.
+
+
+USERS
+-----
+Say: Manage logins by role. Gate clerks see Gates. Yard ops sees moves
+and slots. QA sees Cold Chain and Exceptions. Executives get read-only
+dashboards. Admin sees everything including Integrations and Users.
+
+
+CLOSE
+-----
+Say: One app for the yard. Cold Chain catches temperature problems early.
+Exceptions turn alerts into tasks. Trailers hold the full record. Devices
+and infrastructure add location and gate automation. OTM and Thermo King
+stay — Smart Yard pulls them in. Questions?

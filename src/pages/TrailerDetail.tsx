@@ -20,9 +20,13 @@ import { DEVICE_KIND_META } from '../data/platform'
 import {
   REEFER_BRAND_META,
   TRAILER_TYPE_META,
+  deriveTelemetrySource,
+  isThermoKingConnected,
+  telemetrySourceLabel,
   canStageOutboundFromYard,
   trailerNeedsDock,
 } from '../data/trailers'
+import { TelemetrySourceBadge } from '../components/OemBadges'
 import { useSnackbar } from '../components/Snackbar'
 
 const SENSOR_LABELS: Record<SensorStatus, string> = {
@@ -261,12 +265,24 @@ export function TrailerDetail() {
               <div>
                 <div className="eyebrow">Temperature monitoring</div>
                 <h2>
-                  {trailer.telemetry
-                    ? 'Reefer telemetry'
-                    : 'No telematics — manual only'}
+                  {isThermoKingConnected(trailer)
+                    ? 'Thermo King TracKing · live'
+                    : deriveTelemetrySource(trailer) === 'carrier_lynx'
+                      ? 'Carrier Lynx Fleet'
+                      : trailer.telemetry
+                        ? 'Reefer telemetry'
+                        : 'No telematics — manual only'}
                 </h2>
               </div>
-              <div className="meta-chip">Updated {trailer.lastUpdate}</div>
+              <div className="meta-chip">
+                <TelemetrySourceBadge
+                  source={deriveTelemetrySource(trailer)}
+                  compact
+                />
+                <span style={{ marginLeft: '0.5rem' }}>
+                  Updated {trailer.lastUpdate}
+                </span>
+              </div>
             </div>
 
             <div className="big-temp">
@@ -278,54 +294,158 @@ export function TrailerDetail() {
               </div>
             </div>
 
+            {isThermoKingConnected(trailer) ||
+            deriveTelemetrySource(trailer) === 'carrier_lynx' ? (
+              <>
+                <div
+                  className="panel-head"
+                  style={{ paddingLeft: 0, paddingRight: 0 }}
+                >
+                  <h2>OEM reefer feed</h2>
+                  <Link to="/integrations">Integrations</Link>
+                </div>
+                <div className="kv" style={{ marginBottom: '0.85rem' }}>
+                  <div className="kv-item">
+                    <label>OEM system</label>
+                    <strong>
+                      {isThermoKingConnected(trailer)
+                        ? 'Thermo King TracKing'
+                        : 'Carrier Lynx Fleet'}
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Unit ID</label>
+                    <strong>{trailer.oemUnitId ?? '—'}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Connection</label>
+                    <strong>
+                      <span className="badge ok">Connected</span>
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Last OEM sync</label>
+                    <strong>{trailer.oemLastSync ?? '—'}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Current temperature</label>
+                    <strong>{formatTemp(trailer.actual)}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Set point</label>
+                    <strong>
+                      {trailer.setpoint == null ? '—' : `${trailer.setpoint}°F`}
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Fuel level</label>
+                    <strong>
+                      {trailer.fuelPct == null
+                        ? 'Not available'
+                        : `${trailer.fuelPct}%`}
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Reefer status</label>
+                    <strong>{reeferStatusLabel(trailer)}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Alarm codes</label>
+                    <strong>{alarmCodesLabel(trailer)}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Runtime hours</label>
+                    <strong>{runtimeHours}h</strong>
+                  </div>
+                </div>
+              </>
+            ) : null}
+
             <div className="panel-head" style={{ paddingLeft: 0, paddingRight: 0 }}>
-              <h2>Reefer telematics</h2>
+              <h2>
+                {smartDevice ? 'Trailer device' : 'Reefer telematics'}
+              </h2>
               {smartDevice ? (
                 <Link to="/devices">Device {smartDevice.id}</Link>
               ) : null}
             </div>
             <div className="kv" style={{ marginBottom: '0.85rem' }}>
-              <div className="kv-item">
-                <label>Current temperature</label>
-                <strong>{formatTemp(trailer.actual)}</strong>
-              </div>
-              <div className="kv-item">
-                <label>Set point</label>
-                <strong>
-                  {trailer.setpoint == null ? '—' : `${trailer.setpoint}°F`}
-                </strong>
-              </div>
-              <div className="kv-item">
-                <label>Fuel level</label>
-                <strong>
-                  {trailer.fuelPct == null ? 'Not available' : `${trailer.fuelPct}%`}
-                </strong>
-              </div>
-              <div className="kv-item">
-                <label>Reefer status</label>
-                <strong>{reeferStatusLabel(trailer)}</strong>
-              </div>
-              <div className="kv-item">
-                <label>Alarm codes</label>
-                <strong>{alarmCodesLabel(trailer)}</strong>
-              </div>
-              <div className="kv-item">
-                <label>Runtime hours</label>
-                <strong>{runtimeHours}h</strong>
-              </div>
-              <div className="kv-item">
-                <label>Last telemetry</label>
-                <strong>{trailer.lastUpdate}</strong>
-              </div>
+              {!isThermoKingConnected(trailer) &&
+              deriveTelemetrySource(trailer) !== 'carrier_lynx' ? (
+                <>
+                  <div className="kv-item">
+                    <label>Telemetry source</label>
+                    <strong>{telemetrySourceLabel(trailer)}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Current temperature</label>
+                    <strong>{formatTemp(trailer.actual)}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Set point</label>
+                    <strong>
+                      {trailer.setpoint == null ? '—' : `${trailer.setpoint}°F`}
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Fuel level</label>
+                    <strong>
+                      {trailer.fuelPct == null
+                        ? 'Not available'
+                        : `${trailer.fuelPct}%`}
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Reefer status</label>
+                    <strong>{reeferStatusLabel(trailer)}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Alarm codes</label>
+                    <strong>{alarmCodesLabel(trailer)}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Runtime hours</label>
+                    <strong>{runtimeHours}h</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Last telemetry</label>
+                    <strong>{trailer.lastUpdate}</strong>
+                  </div>
+                </>
+              ) : smartDevice ? (
+                <>
+                  <div className="kv-item">
+                    <label>Device type</label>
+                    <strong>{smartDevice.deviceType}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Capabilities</label>
+                    <strong>{smartDevice.capabilities.join(' · ')}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Connectivity</label>
+                    <strong>{smartDevice.connectivity}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <label>Last telemetry</label>
+                    <strong>{trailer.lastUpdate}</strong>
+                  </div>
+                </>
+              ) : (
+                <div className="kv-item">
+                  <label>Supplemental device</label>
+                  <strong>None mapped</strong>
+                </div>
+              )}
             </div>
 
             {trailer.telemetry ? (
               <TelemetryExplorer trailer={trailer} accent={accent} />
             ) : (
               <div className="empty" style={{ textAlign: 'left', paddingLeft: 0 }}>
-                Carrier trailers are not instrumented in this Smart Yard pilot.
-                They remain on the priority walk until a carrier feed or
-                supplemental approach is added.
+                {trailer.reeferBrand === 'thermo_king'
+                  ? 'Thermo King unit is not linked to TracKing in this pilot — verify the unit ID on the trailer record or sync from Integrations.'
+                  : 'Carrier trailers are not instrumented in this Smart Yard pilot. They remain on the priority walk until a carrier feed or supplemental approach is added.'}
               </div>
             )}
           </div>

@@ -1,10 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   INFRA_ALERT_META,
   INFRA_AUTO_MOVEMENT_META,
   INFRA_KIND_META,
   INFRA_OPS_STATUS_META,
+  YARD_GPS_ORIGIN,
   type InfraAlert,
   type InfraAutoMovementType,
   type InfraKind,
@@ -22,6 +23,8 @@ import { Pagination, usePagination } from '../components/Pagination'
 import { ModalCloseBtn, ActionIconBtn, IconEdit, IconDisable, IconEnable } from '../components/ActionIcons'
 import { MaterialIcon } from '../components/MaterialIcon'
 import { useSnackbar } from '../components/Snackbar'
+import { MapboxInfraMap } from '../components/MapboxInfraMap'
+import { MapboxLocationPicker } from '../components/MapboxLocationPicker'
 
 const INFRA_KINDS = Object.keys(INFRA_KIND_META) as InfraKind[]
 const INFRA_STATUSES = Object.keys(INFRA_OPS_STATUS_META) as InfraOpsStatus[]
@@ -132,6 +135,8 @@ export function YardInfrastructureV2Page() {
   }
   const [editOpen, setEditOpen] = useState(false)
   const [installOpen, setInstallOpen] = useState(false)
+  const [pickMapOpen, setPickMapOpen] = useState(false)
+  const [mapFullscreen, setMapFullscreen] = useState(false)
   const [formError, setFormError] = useState('')
   const [editName, setEditName] = useState('')
   const [editLocation, setEditLocation] = useState('')
@@ -146,6 +151,8 @@ export function YardInfrastructureV2Page() {
   const [instFirmware, setInstFirmware] = useState('')
   const [instSerial, setInstSerial] = useState('')
   const [instNote, setInstNote] = useState('')
+  const [instLat, setInstLat] = useState(String(YARD_GPS_ORIGIN.lat))
+  const [instLng, setInstLng] = useState(String(YARD_GPS_ORIGIN.lng))
 
   const filteredInfra = useMemo(() => {
     return infra.filter((i) => {
@@ -177,6 +184,19 @@ export function YardInfrastructureV2Page() {
   const selected = useMemo(
     () => infra.find((i) => i.id === selectedId) ?? filteredInfra[0] ?? null,
     [infra, selectedId, filteredInfra],
+  )
+
+  const mapReferencePoints = useMemo(
+    () =>
+      infra
+        .filter((i) => i.lat != null && i.lng != null)
+        .map((i) => ({
+          id: i.id,
+          lat: i.lat!,
+          lng: i.lng!,
+          label: i.name,
+        })),
+    [infra],
   )
 
   const movementRows = useMemo(() => {
@@ -291,6 +311,21 @@ export function YardInfrastructureV2Page() {
       setFormError('Coverage/range must be a positive number.')
       return
     }
+    const latNum = Number(instLat)
+    const lngNum = Number(instLng)
+    if (!instLat.trim() || !Number.isFinite(latNum) || latNum < -90 || latNum > 90) {
+      setFormError('Enter a valid latitude (−90 to 90).')
+      return
+    }
+    if (
+      !instLng.trim() ||
+      !Number.isFinite(lngNum) ||
+      lngNum < -180 ||
+      lngNum > 180
+    ) {
+      setFormError('Enter a valid longitude (−180 to 180).')
+      return
+    }
     try {
       const asset = await installInfraDevice({
         name: instName,
@@ -302,6 +337,8 @@ export function YardInfrastructureV2Page() {
         firmwareVersion: instFirmware,
         serialNumber: instSerial,
         note: instNote,
+        lat: latNum,
+        lng: lngNum,
       })
       success(`Installed ${asset.name}.`)
       setSelectedId(asset.id)
@@ -313,6 +350,44 @@ export function YardInfrastructureV2Page() {
       showError(msg)
     }
   }
+
+  function openInstallForm(lat?: number, lng?: number) {
+    setFormError('')
+    setInstName('')
+    setInstKind('rfid_reader')
+    setInstZone('A')
+    setInstLocation('')
+    setInstStatus('online')
+    setInstCoverage('')
+    setInstFirmware('')
+    setInstSerial('')
+    setInstNote('')
+    setInstLat(
+      lat != null && Number.isFinite(lat)
+        ? lat.toFixed(6)
+        : String(YARD_GPS_ORIGIN.lat),
+    )
+    setInstLng(
+      lng != null && Number.isFinite(lng)
+        ? lng.toFixed(6)
+        : String(YARD_GPS_ORIGIN.lng),
+    )
+    setInstallOpen(true)
+  }
+
+  useEffect(() => {
+    if (!mapFullscreen) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMapFullscreen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prev
+    }
+  }, [mapFullscreen])
 
   return (
     <div className="page-enter infra-v2">
@@ -336,19 +411,7 @@ export function YardInfrastructureV2Page() {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => {
-              setFormError('')
-              setInstName('')
-              setInstKind('rfid_reader')
-              setInstZone('A')
-              setInstLocation('')
-              setInstStatus('online')
-              setInstCoverage('')
-              setInstFirmware('')
-              setInstSerial('')
-              setInstNote('')
-              setInstallOpen(true)
-            }}
+            onClick={() => openInstallForm()}
           >
             Install device
           </button>
@@ -531,89 +594,50 @@ export function YardInfrastructureV2Page() {
       </div>
 
       {tab === 'map' ? (
-      <div className="infra-v2-map-grid">
+      <div
+        className={`infra-v2-map-grid${mapFullscreen ? ' is-fullscreen' : ''}`}
+      >
         <section className="panel map-panel devices-map-panel">
           <div className="panel-head">
-            <h2>Infrastructure map</h2>
-            <span className="trailer-meta">
-              {filteredInfra.length} devices · select to show coverage
-            </span>
-          </div>
-          <div className="devices-map-canvas infra-v2-map-canvas">
-            <div className="devices-map-yard" aria-hidden />
-            <span className="devices-map-label" style={{ left: '7%', top: '4%' }}>
-              Gate
-            </span>
-            <span
-              className="devices-map-label"
-              style={{ right: '8%', top: '38%' }}
-            >
-              Dock
-            </span>
-            {selected ? (
-              <span
-                className="infra-v2-coverage"
-                style={{
-                  left: `${selected.x}%`,
-                  top: `${selected.y}%`,
-                  width: `${(selected.coverageRadius ?? 8) * 2}%`,
-                  height: `${(selected.coverageRadius ?? 8) * 2}%`,
-                  borderColor: KIND_DOT_COLOR[selected.kind],
-                  background: `${KIND_DOT_COLOR[selected.kind]}22`,
-                }}
-                aria-hidden
-              />
-            ) : null}
-            {filteredInfra.map((asset) => {
-              const active = selected?.id === asset.id
-              const hs = asset.healthScore ?? 0
-              return (
-                <button
-                  key={asset.id}
-                  type="button"
-                  className={`devices-map-dot infra-v2-dot${active ? ' active' : ''}${
-                    asset.status === 'offline' || asset.status === 'disabled'
-                      ? ' offline'
-                      : ''
-                  }`}
-                  style={{
-                    left: `${asset.x}%`,
-                    top: `${asset.y}%`,
-                    background: KIND_DOT_COLOR[asset.kind],
-                    boxShadow: active
-                      ? `0 0 0 3px ${KIND_DOT_COLOR[asset.kind]}55`
-                      : undefined,
-                  }}
-                  title={`${asset.name} · ${asset.status} · health ${hs}% · ${asset.lastSeen}`}
-                  aria-label={asset.name}
-                  onClick={() => setSelectedId(asset.id)}
-                >
-                  <i
-                    className={`infra-v2-dot-health ${healthBand(hs)}`}
-                    aria-hidden
-                  />
-                </button>
-              )
-            })}
-          </div>
-          <div className="devices-map-legend" aria-label="Asset kind legend">
-            {(
-              [
-                'rfid_reader',
-                'gate_reader',
-                'ble_anchor',
-                'iot_gateway',
-                'edge_gateway',
-                'dock_sensor',
-                'gps_coverage',
-              ] as InfraKind[]
-            ).map((knd) => (
-              <span key={knd}>
-                <i style={{ background: KIND_DOT_COLOR[knd] }} />
-                {INFRA_KIND_META[knd]}
+            <div>
+              <h2>Infrastructure map</h2>
+              <span className="trailer-meta">
+                Mapbox light · Boar&apos;s Yard boundary ·{' '}
+                {filteredInfra.length} devices · click map to install · select
+                marker for coverage
               </span>
-            ))}
+            </div>
           </div>
+          <MapboxInfraMap
+            assets={filteredInfra}
+            selectedId={selected?.id ?? null}
+            onSelect={setSelectedId}
+            onMapClick={(lat, lng) => openInstallForm(lat, lng)}
+            fullscreen={mapFullscreen}
+            onToggleFullscreen={() => setMapFullscreen((v) => !v)}
+          >
+            <div
+              className="devices-map-legend mapbox-infra-legend"
+              aria-label="Asset kind legend"
+            >
+              {(
+                [
+                  'rfid_reader',
+                  'gate_reader',
+                  'ble_anchor',
+                  'iot_gateway',
+                  'edge_gateway',
+                  'dock_sensor',
+                  'gps_coverage',
+                ] as InfraKind[]
+              ).map((knd) => (
+                <span key={knd}>
+                  <i style={{ background: KIND_DOT_COLOR[knd] }} />
+                  {INFRA_KIND_META[knd]}
+                </span>
+              ))}
+            </div>
+          </MapboxInfraMap>
         </section>
 
         <aside className="panel infra-v2-detail">
@@ -1305,6 +1329,49 @@ export function YardInfrastructureV2Page() {
                     />
                   </label>
                   <label className="field">
+                    <span>Latitude *</span>
+                    <input
+                      className="search"
+                      type="number"
+                      step="any"
+                      value={instLat}
+                      onChange={(e) => setInstLat(e.target.value)}
+                      placeholder="e.g. 39.87840"
+                      required
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Longitude *</span>
+                    <input
+                      className="search"
+                      type="number"
+                      step="any"
+                      value={instLng}
+                      onChange={(e) => setInstLng(e.target.value)}
+                      placeholder="e.g. -82.88900"
+                      required
+                    />
+                  </label>
+                  <div
+                    className="field"
+                    style={{ gridColumn: '1 / -1' }}
+                  >
+                    <span>Map location</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ justifyContent: 'flex-start', width: '100%' }}
+                      onClick={() => setPickMapOpen(true)}
+                    >
+                      <MaterialIcon name="pin_drop" size={18} />
+                      Pick device location from map
+                    </button>
+                    <span className="trailer-meta" style={{ marginTop: 6 }}>
+                      Current pin · {Number(instLat).toFixed(5)},{' '}
+                      {Number(instLng).toFixed(5)}
+                    </span>
+                  </div>
+                  <label className="field">
                     <span>Status *</span>
                     <select
                       className="select"
@@ -1375,6 +1442,64 @@ export function YardInfrastructureV2Page() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {pickMapOpen ? (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setPickMapOpen(false)}
+        >
+          <div
+            className="modal-panel modal-panel-wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pick-map-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-head">
+              <div>
+                <div className="eyebrow">Install device</div>
+                <h2 id="pick-map-title">Pick location on map</h2>
+              </div>
+              <ModalCloseBtn onClick={() => setPickMapOpen(false)} />
+            </div>
+            <div className="modal-body">
+              <MapboxLocationPicker
+                lat={Number(instLat) || YARD_GPS_ORIGIN.lat}
+                lng={Number(instLng) || YARD_GPS_ORIGIN.lng}
+                onPick={(nextLat, nextLng) => {
+                  setInstLat(nextLat.toFixed(6))
+                  setInstLng(nextLng.toFixed(6))
+                }}
+                referencePoints={mapReferencePoints}
+              />
+            </div>
+            <div className="modal-actions">
+              <div className="trailer-meta" style={{ marginRight: 'auto' }}>
+                Selected · {Number(instLat).toFixed(5)},{' '}
+                {Number(instLng).toFixed(5)}
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setPickMapOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setPickMapOpen(false)
+                  success('Device location updated from map.')
+                }}
+              >
+                Use this location
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

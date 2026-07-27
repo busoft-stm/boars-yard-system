@@ -570,13 +570,48 @@ export const SMART_ALERT_LABELS: Record<SmartAlertType, string> = {
   excess_dwell: 'Excess Dwell Time',
 }
 
-/** Yard map origin — synthetic GPS around facility. */
-export const YARD_GPS_ORIGIN = { lat: 39.8784, lng: -82.889 }
+/** Yard map origin — centroid of Boar's Head Groveport yard boundary. */
+export const YARD_GPS_ORIGIN = { lat: 39.83676, lng: -82.94168 }
+
+/**
+ * Boar's Yard boundary area (GeoJSON polygon ring: [lng, lat]).
+ * Source: client-provided Groveport yard perimeter.
+ */
+export const YARD_BOUNDARY_RING: [number, number][] = [
+  [-82.9431518, 39.8360223],
+  [-82.9430665, 39.8374493],
+  [-82.9414383, 39.8373675],
+  [-82.940978, 39.8373708],
+  [-82.9407308, 39.8373708],
+  [-82.9406881, 39.8373708],
+  [-82.9406924, 39.8371417],
+  [-82.9407563, 39.8365591],
+  [-82.9408288, 39.8359438],
+  [-82.9408288, 39.8358423],
+  [-82.9419668, 39.8359274],
+  [-82.9431518, 39.8360223],
+]
+
+/** Full GeoJSON FeatureCollection for the yard perimeter. */
+export const YARD_BOUNDARY_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [
+    {
+      type: 'Feature' as const,
+      properties: { name: "Boar's Yard boundary area" },
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [YARD_BOUNDARY_RING],
+      },
+    },
+  ],
+}
 
 function offsetGps(dx: number, dy: number) {
+  // Scale schematic offsets to fit roughly inside the real yard footprint
   return {
-    lat: YARD_GPS_ORIGIN.lat + dy * 0.00012,
-    lng: YARD_GPS_ORIGIN.lng + dx * 0.00015,
+    lat: YARD_GPS_ORIGIN.lat + dy * 0.00014,
+    lng: YARD_GPS_ORIGIN.lng + dx * 0.00022,
   }
 }
 
