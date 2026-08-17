@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  SITE,
   isThermoKingConnected,
   trailerLocationLabel,
 } from '../data/trailers'
@@ -48,7 +47,7 @@ function systemOwnClass(system: OemIntegration['system']) {
 
 function IntegrationsPageInner() {
   const navigate = useNavigate()
-  const { trailers, syncOemTelemetry, syncOtmIdentity } = useYard()
+  const { trailers, syncOemTelemetry, syncOtmIdentity, selectedYard } = useYard()
   const { oemIntegrations, syncOemIntegration } = useSmartYard()
   const { success, info, error: showError } = useSnackbar()
   const [systemFilter, setSystemFilter] = useState('all')
@@ -151,7 +150,6 @@ function IntegrationsPageInner() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">TracKing and OTM</div>
           <h1>Integrations</h1>
           <p>
             Connect and sync Thermo King TracKing and Oracle OTM. TracKing
@@ -161,7 +159,7 @@ function IntegrationsPageInner() {
         </div>
         <div className="meta-chip">
           <span className="meta-dot" />
-          Last sync · {freshestSync} · {SITE.code}
+          Last sync · {freshestSync} · {selectedYard.code}
         </div>
       </div>
 

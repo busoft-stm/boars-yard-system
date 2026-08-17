@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { MaterialIcon } from '../components/MaterialIcon'
 import { useSnackbar } from '../components/Snackbar'
-import { SITE, isOnSite } from '../data/trailers'
+import { UiSelect } from '../components/UiSelect'
+import { isOnSite } from '../data/trailers'
 import {
   REPORT_DEFINITIONS,
   downloadReportCsv,
@@ -30,7 +31,7 @@ function isoDate(date: Date) {
 }
 
 export function ReportsPage() {
-  const { trailers, metrics, gateEvents, movements } = useYard()
+  const { trailers, metrics, gateEvents, movements, selectedYard } = useYard()
   const { devices, kpis, infra, infraMovements, infraAlerts } = useSmartYard()
   const { rows: exceptions } = useExceptions()
   const { success, info, error } = useSnackbar()
@@ -150,11 +151,10 @@ export function ReportsPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Reports & analytics</div>
           <h1>Reports</h1>
           <p>
             Generate operational, cold-chain, gate, carrier, device, and
-            infrastructure reports for {SITE.code}.
+            infrastructure reports for {selectedYard.code}.
           </p>
         </div>
       </div>
@@ -174,45 +174,39 @@ export function ReportsPage() {
             <div
               className={`reports-toolbar${period === 'custom' ? ' has-custom-dates' : ''}`}
             >
-              <label className="field reports-field reports-field-template">
+              <div className="field reports-field reports-field-template">
                 Template
-                <select
-                  className="select"
+                <UiSelect
                   value={selectedId}
                   aria-label="Report library templates"
-                  onChange={(e) => {
-                    setSelectedId(e.target.value as ReportId)
+                  options={reportsByCategory.flatMap(([category, reports]) =>
+                    reports.map((report) => ({
+                      value: report.id,
+                      label: report.title,
+                      group: category,
+                    })),
+                  )}
+                  onChange={(v) => {
+                    setSelectedId(v as ReportId)
                     setGenerated(null)
                   }}
-                >
-                  {reportsByCategory.map(([category, reports]) => (
-                    <optgroup key={category} label={category}>
-                      {reports.map((report) => (
-                        <option key={report.id} value={report.id}>
-                          {report.title}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
-              <label className="field reports-field">
+                />
+              </div>
+              <div className="field reports-field">
                 Period
-                <select
-                  className="select"
+                <UiSelect
                   value={period}
-                  onChange={(e) => {
-                    setPeriod(e.target.value as ReportPeriod)
+                  searchable={false}
+                  options={PERIODS.map((p) => ({
+                    value: p.id,
+                    label: p.label,
+                  }))}
+                  onChange={(v) => {
+                    setPeriod(v as ReportPeriod)
                     setGenerated(null)
                   }}
-                >
-                  {PERIODS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </div>
               {period === 'custom' ? (
                 <>
                   <label className="field reports-field">
@@ -243,18 +237,19 @@ export function ReportsPage() {
                   </label>
                 </>
               ) : null}
-              <label className="field reports-field">
+              <div className="field reports-field">
                 Export type
-                <select
-                  className="select"
+                <UiSelect
                   value={exportType}
-                  onChange={(e) => setExportType(e.target.value as ExportType)}
-                >
-                  <option value="csv">CSV</option>
-                  <option value="excel">Excel (.xls)</option>
-                  <option value="pdf">PDF</option>
-                </select>
-              </label>
+                  searchable={false}
+                  options={[
+                    { value: 'csv', label: 'CSV' },
+                    { value: 'excel', label: 'Excel (.xls)' },
+                    { value: 'pdf', label: 'PDF' },
+                  ]}
+                  onChange={(v) => setExportType(v as ExportType)}
+                />
+              </div>
               <div className="reports-actions">
                 <span className="reports-actions-spacer" aria-hidden>
                   Actions
@@ -321,7 +316,7 @@ export function ReportsPage() {
                 </div>
                 <div>
                   <span>Site</span>
-                  <strong>{SITE.code}</strong>
+                  <strong>{selectedYard.code}</strong>
                 </div>
               </div>
 

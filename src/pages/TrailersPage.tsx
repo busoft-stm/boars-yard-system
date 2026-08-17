@@ -19,12 +19,14 @@ import {
   IconEdit,
   IconEnable,
   IconStatus,
+  IconTelemetry,
 } from '../components/ActionIcons'
 
 import { AssignSlotModal } from '../components/AssignSlotModal'
 import { GateCheckInModal } from '../components/GateCheckInModal'
 import { UpdateTrailerStatusModal } from '../components/UpdateTrailerStatusModal'
 import { TrailerRegisterModal } from '../components/TrailerRegisterModal'
+import { ManualTelemetryModal } from '../components/ManualTelemetryModal'
 import {
   ColumnFilterHeader,
   PlainHeader,
@@ -40,6 +42,8 @@ import { TrailerTelemetryBadges } from '../components/OemBadges'
 import { useYard } from '../yard/YardContext'
 import { useSmartYard } from '../smart/SmartYardContext'
 import { LIFECYCLE_META } from '../data/smartEnterprise'
+import { useAuth } from '../auth/AuthContext'
+import { canRecordManualTelemetry } from '../data/users'
 
 const TEMP_LABELS: Record<string, string> = {
   critical: 'Excursion',
@@ -52,6 +56,8 @@ const TEMP_LABELS: Record<string, string> = {
 export function TrailersPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const { user } = useAuth()
+  const canLogReading = user ? canRecordManualTelemetry(user.role) : false
   const {
     trailers,
     setTrailerRecordStatus,
@@ -78,6 +84,8 @@ export function TrailersPage() {
   const [checkInTrailerId, setCheckInTrailerId] = useState<string | null>(null)
   const [statusModalOpen, setStatusModalOpen] = useState(false)
   const [statusTrailerId, setStatusTrailerId] = useState<string | null>(null)
+  const [readingOpen, setReadingOpen] = useState(false)
+  const [readingTrailerId, setReadingTrailerId] = useState<string | null>(null)
 
   function canCheckIn(t: Trailer) {
     return t.recordStatus === 'active' && t.status === 'Departed'
@@ -253,7 +261,6 @@ export function TrailersPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Fleet register</div>
           <h1>Trailers</h1>
           <p>
             Register trailers, map Thermo King unit ID and setpoint range,
@@ -473,6 +480,17 @@ export function TrailersPage() {
                       <ActionIconBtn label="Edit trailer" onClick={() => openEdit(t)}>
                         <IconEdit />
                       </ActionIconBtn>
+                      {canLogReading ? (
+                        <ActionIconBtn
+                          label="Mark Reading"
+                          onClick={() => {
+                            setReadingTrailerId(t.id)
+                            setReadingOpen(true)
+                          }}
+                        >
+                          <IconTelemetry />
+                        </ActionIconBtn>
+                      ) : null}
                       {t.recordStatus === 'active' ? (
                         <ActionIconBtn
                           label="Update yard status"
@@ -629,6 +647,15 @@ export function TrailersPage() {
         onClose={() => {
           setStatusModalOpen(false)
           setStatusTrailerId(null)
+        }}
+      />
+      <ManualTelemetryModal
+        key={readingTrailerId ?? 'reading'}
+        open={readingOpen}
+        trailerId={readingTrailerId}
+        onClose={() => {
+          setReadingOpen(false)
+          setReadingTrailerId(null)
         }}
       />
       {confirmDialog}

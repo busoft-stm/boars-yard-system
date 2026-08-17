@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -22,7 +23,6 @@ import {
   nextSmartYardTrailerNumber,
   yardMetrics as computeMetrics,
   DEFAULT_YARD_LAYOUT,
-  SITE,
   type AddTrailerInput,
   type AssignParkingSlotInput,
   type CheckInTrailerInput,
@@ -42,11 +42,30 @@ import {
   type YardZoneDef,
   type Zone,
   type ZoneStatus,
+  type TempPoint,
   canStageOutboundFromYard,
   trailerNeedsDock,
 } from '../data/trailers'
-import { formatUsDateTime, formatUsTime } from '../utils/usFormat'
-import { db, loadYardLayout, saveYardLayout } from '../db/yardDb'
+import { computeTempStatus } from '../db/liveSeed'
+import { formatRelativeAgo, formatUsDateTime, formatUsTime } from '../utils/usFormat'
+import { useAuth } from '../auth/AuthContext'
+import { useSites } from '../sites/SitesContext'
+import {
+  DEFAULT_YARD,
+  DEFAULT_YARD_ID,
+  yardById,
+  yardIdForUserSite,
+  yardsForUser,
+  type YardId,
+  type YardSite,
+} from '../data/yards'
+import {
+  db,
+  loadSelectedYardId,
+  loadYardLayout,
+  saveSelectedYardId,
+  saveYardLayout,
+} from '../db/yardDb'
 import {
   runTelemetryTick,
   TELEMETRY_TICK_MS,
@@ -81,6 +100,15 @@ export type AssignDockInput = {
   doorLabel: string
 }
 
+export type ManualTelemetryInput = {
+  trailerId: string
+  actual: number
+  fuelPct: number | null
+  atMs: number
+  userId: string
+  userName: string
+}
+
 export type AddDocksInput = {
   count: number
 }
@@ -109,6 +137,11 @@ type YardContextValue = {
   gateEvents: GateEvent[]
   metrics: ReturnType<typeof computeMetrics>
   ready: boolean
+  selectedYardId: string
+  selectedYard: YardSite
+  availableYards: YardSite[]
+  yardSwitching: boolean
+  selectYard: (yardId: string) => Promise<void>
   getTrailer: (id: string) => Trailer | undefined
   getSlot: (id: string) => Slot | undefined
   availableParkingSlots: Slot[]
@@ -118,6 +151,9 @@ type YardContextValue = {
     options?: AddTrailerOptions,
   ) => Promise<Trailer>
   updateTrailer: (id: string, patch: Partial<Trailer>) => Promise<Trailer | null>
+  recordManualTelemetry: (
+    input: ManualTelemetryInput,
+  ) => Promise<{ trailer: Trailer; appliedAsCurrent: boolean }>
   /** Demo: refresh OEM-linked trailer telemetry after an integration sync. */
   syncOemTelemetry: (source: 'thermo_king' | 'carrier_lynx') => Promise<void>
   /** Demo: refresh trailer identity from Oracle OTM (not appointments). */
@@ -179,17 +215,19 @@ function nowMs() {
 }
 
 function stampMovement(
-  partial: Omit<Movement, 'time' | 'timeMs'>,
+  yardId: string,
+  partial: Omit<Movement, 'time' | 'timeMs' | 'yardId'>,
 ): Movement {
   const ms = nowMs()
-  return { ...partial, time: formatUsTime(new Date(ms)), timeMs: ms }
+  return { ...partial, yardId, time: formatUsTime(new Date(ms)), timeMs: ms }
 }
 
 function stampGateEvent(
-  partial: Omit<GateEvent, 'time' | 'timeMs'>,
+  yardId: string,
+  partial: Omit<GateEvent, 'time' | 'timeMs' | 'yardId'>,
 ): GateEvent {
   const ms = nowMs()
-  return { ...partial, time: formatUsTime(new Date(ms)), timeMs: ms }
+  return { ...partial, yardId, time: formatUsTime(new Date(ms)), timeMs: ms }
 }
 
 function liveTouch(): Pick<Trailer, 'lastUpdate' | 'lastTelemetryAtMs'> {
@@ -202,18 +240,32 @@ function normalizeTrailer(t: Trailer): Trailer {
 }
 
 export function YardProvider({ children }: { children: ReactNode }) {
+  const { user, ready: authReady } = useAuth()
+  const { sites, ready: sitesReady } = useSites()
   const [trailers, setTrailers] = useState<Trailer[]>([])
   const [movements, setMovements] = useState<Movement[]>([])
   const [gateEvents, setGateEvents] = useState<GateEvent[]>([])
   const [layout, setLayout] = useState<YardLayout>(DEFAULT_YARD_LAYOUT)
+  const [selectedYardId, setSelectedYardId] = useState(DEFAULT_YARD_ID)
+  const [availableYards, setAvailableYards] = useState<YardSite[]>([DEFAULT_YARD])
+  const [yardSwitching, setYardSwitching] = useState(false)
   const [ready, setReady] = useState(false)
+  const selectedYardIdRef = useRef(selectedYardId)
+  selectedYardIdRef.current = selectedYardId
+  const availableYardsRef = useRef(availableYards)
+  availableYardsRef.current = availableYards
 
-  const refresh = useCallback(async () => {
+  const selectedYard = useMemo(
+    () => yardById(selectedYardId, sites),
+    [selectedYardId, sites],
+  )
+
+  const refresh = useCallback(async (yardId = selectedYardIdRef.current) => {
     const [t, m, g, yardLayout] = await Promise.all([
-      db.trailers.toArray(),
-      db.movements.toArray(),
-      db.gateEvents.toArray(),
-      loadYardLayout(),
+      db.trailers.where('yardId').equals(yardId).toArray(),
+      db.movements.where('yardId').equals(yardId).toArray(),
+      db.gateEvents.where('yardId').equals(yardId).toArray(),
+      loadYardLayout(yardId),
     ])
     setTrailers(t.map(normalizeTrailer))
     setMovements(
@@ -225,19 +277,80 @@ export function YardProvider({ children }: { children: ReactNode }) {
     setLayout(yardLayout)
   }, [])
 
+  const selectYard = useCallback(
+    async (yardId: string) => {
+      if (yardId === selectedYardIdRef.current) return
+      if (!availableYardsRef.current.some((y) => y.id === yardId)) return
+      setYardSwitching(true)
+      selectedYardIdRef.current = yardId as YardId
+      setSelectedYardId(yardId as YardId)
+      try {
+        await new Promise((resolve) => window.setTimeout(resolve, 1200))
+        if (user?.id) await saveSelectedYardId(user.id, yardId)
+        await refresh(yardId as YardId)
+      } finally {
+        setYardSwitching(false)
+      }
+    },
+    [refresh, user?.id],
+  )
+
   useEffect(() => {
+    if (!authReady || !sitesReady) return
     let cancelled = false
-    refresh()
-      .then(() => {
+
+    async function boot() {
+      const yards = user ? yardsForUser(user, sites) : sites.filter((s) => s.status === 'active')
+      const selectable = yards.length ? yards : [yardById(DEFAULT_YARD_ID, sites)]
+      if (!cancelled) {
+        setAvailableYards(selectable)
+        availableYardsRef.current = selectable
+      }
+      let nextId: YardId = selectable[0]?.id ?? DEFAULT_YARD_ID
+      if (user) {
+        const saved = await loadSelectedYardId(user.id)
+        if (saved && selectable.some((y) => y.id === saved)) {
+          nextId = saved as YardId
+        } else {
+          const fromSite = yardIdForUserSite(user.site, sites)
+          nextId = selectable.some((y) => y.id === fromSite)
+            ? fromSite
+            : (selectable[0]?.id ?? DEFAULT_YARD_ID)
+        }
+      }
+      if (cancelled) return
+      selectedYardIdRef.current = nextId
+      setSelectedYardId(nextId)
+      try {
+        await refresh(nextId)
+      } finally {
         if (!cancelled) setReady(true)
-      })
-      .catch(() => {
-        if (!cancelled) setReady(true)
-      })
+      }
+    }
+
+    setReady(false)
+    void boot()
     return () => {
       cancelled = true
     }
-  }, [refresh])
+  }, [authReady, sitesReady, user, refresh])
+
+  useEffect(() => {
+    if (!ready || !sitesReady) return
+    const yards = user
+      ? yardsForUser(user, sites)
+      : sites.filter((s) => s.status === 'active')
+    const selectable = yards.length ? yards : [yardById(DEFAULT_YARD_ID, sites)]
+    setAvailableYards(selectable)
+    availableYardsRef.current = selectable
+    if (!selectable.some((y) => y.id === selectedYardIdRef.current)) {
+      const nextId = selectable[0]?.id ?? DEFAULT_YARD_ID
+      selectedYardIdRef.current = nextId
+      setSelectedYardId(nextId)
+      void refresh(nextId)
+      if (user?.id) void saveSelectedYardId(user.id, nextId)
+    }
+  }, [sites, ready, sitesReady, user, refresh])
 
   useEffect(() => {
     if (!ready) return
@@ -313,7 +426,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         throw new Error('Slot count must be between 1 and 200.')
       }
 
-      const current = await loadYardLayout()
+      const current = await loadYardLayout(selectedYardIdRef.current)
       if (current.zones.some((z) => z.id.toUpperCase() === id)) {
         throw new Error(`Zone ${id} already exists.`)
       }
@@ -328,7 +441,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...current,
         zones: [...current.zones, zone],
       }
-      await saveYardLayout(next)
+      await saveYardLayout(selectedYardIdRef.current, next)
       setLayout(next)
       return zone
     },
@@ -337,7 +450,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
   const updateZone = useCallback(
     async (zoneId: Zone, input: UpdateZoneInput) => {
-      const current = await loadYardLayout()
+      const current = await loadYardLayout(selectedYardIdRef.current)
       const idx = current.zones.findIndex((z) => z.id === zoneId)
       if (idx < 0) throw new Error('Zone not found.')
 
@@ -376,7 +489,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...current,
         zones: current.zones.map((z, i) => (i === idx ? updated : z)),
       }
-      await saveYardLayout(next)
+      await saveYardLayout(selectedYardIdRef.current, next)
       setLayout(next)
       return updated
     },
@@ -385,7 +498,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
   const setZoneStatus = useCallback(
     async (zoneId: Zone, status: ZoneStatus) => {
-      const current = await loadYardLayout()
+      const current = await loadYardLayout(selectedYardIdRef.current)
       const idx = current.zones.findIndex((z) => z.id === zoneId)
       if (idx < 0) throw new Error('Zone not found.')
 
@@ -411,7 +524,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...current,
         zones: current.zones.map((z, i) => (i === idx ? updated : z)),
       }
-      await saveYardLayout(next)
+      await saveYardLayout(selectedYardIdRef.current, next)
       setLayout(next)
       return updated
     },
@@ -425,7 +538,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         throw new Error('Add between 1 and 100 parking slots.')
       }
 
-      const current = await loadYardLayout()
+      const current = await loadYardLayout(selectedYardIdRef.current)
       const idx = current.zones.findIndex((z) => z.id === input.zoneId)
       if (idx < 0) throw new Error('Zone not found.')
 
@@ -443,7 +556,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...current,
         zones: current.zones.map((z, i) => (i === idx ? updated : z)),
       }
-      await saveYardLayout(next)
+      await saveYardLayout(selectedYardIdRef.current, next)
       setLayout(next)
       return updated
     },
@@ -484,7 +597,8 @@ export function YardProvider({ children }: { children: ReactNode }) {
         reeferBrand: input.reeferBrand,
         defaultSetpointMin: input.defaultSetpointMin,
         defaultSetpointMax: input.defaultSetpointMax,
-        homeSite: input.homeSite.trim() || SITE.name,
+        homeSite: input.homeSite.trim() || selectedYard.name,
+        yardId: selectedYardIdRef.current,
         fleetAssetId: input.fleetAssetId?.trim() || undefined,
         masterNotes: input.masterNotes?.trim() || undefined,
         seal:
@@ -519,7 +633,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       await refresh()
       return trailer
     },
-    [refresh],
+    [refresh, selectedYard.name],
   )
 
   const updateTrailer = useCallback(
@@ -532,11 +646,12 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...patch,
         id,
         number: existing.number,
+        yardId: existing.yardId || selectedYardIdRef.current,
         ...liveTouch(),
       }
 
       if (patch.status && patch.status !== existing.status) {
-        const movement = stampMovement({
+        const movement = stampMovement(selectedYardIdRef.current, {
           id: `m-${Date.now()}`,
           trailerNumber: next.number,
           trailerId: next.id,
@@ -559,35 +674,93 @@ export function YardProvider({ children }: { children: ReactNode }) {
     [refresh],
   )
 
+  const recordManualTelemetry = useCallback(
+    async (input: ManualTelemetryInput) => {
+      const existing = await db.trailers.get(input.trailerId)
+      if (!existing) throw new Error('Trailer not found.')
+      const t = normalizeTrailer(existing)
+      const at = new Date(input.atMs)
+      if (Number.isNaN(at.getTime())) {
+        throw new Error('Enter a valid date and time.')
+      }
+      const actual = Math.round(input.actual * 10) / 10
+      if (!Number.isFinite(actual)) {
+        throw new Error('Enter a temperature in °F.')
+      }
+      let fuelPct = input.fuelPct
+      if (fuelPct != null) {
+        if (!Number.isFinite(fuelPct) || fuelPct < 0 || fuelPct > 100) {
+          throw new Error('Fuel must be between 0 and 100%.')
+        }
+        fuelPct = Math.round(fuelPct * 10) / 10
+      }
+
+      const point: TempPoint = {
+        t: formatUsDateTime(at),
+        actual,
+        atMs: input.atMs,
+        fuelPct,
+        source: 'manual',
+        userId: input.userId,
+        userName: input.userName,
+      }
+      const history = [...t.history, point].slice(-80)
+      const tempStatus = computeTempStatus(actual, t.setpoint, true)
+      const next: Trailer = {
+        ...t,
+        history,
+        actual,
+        fuelPct: fuelPct ?? t.fuelPct,
+        tempStatus,
+        reeferAlarm: tempStatus === 'critical',
+        lastTelemetryAtMs: input.atMs,
+        lastTelemetrySource: 'manual',
+        lastUpdate: formatRelativeAgo(input.atMs),
+        yardId: t.yardId || selectedYardIdRef.current,
+      }
+
+      await db.trailers.put(next)
+      await refresh()
+      return { trailer: next, appliedAsCurrent: true }
+    },
+    [refresh],
+  )
+
   const syncOemTelemetry = useCallback(
     async (source: 'thermo_king' | 'carrier_lynx') => {
-      await runTelemetryTick()
-      const rows = await db.trailers.toArray()
+      const yardId = selectedYardIdRef.current
+      const rows = await db.trailers.where('yardId').equals(yardId).toArray()
       await db.transaction('rw', db.trailers, async () => {
         for (const row of rows) {
           const t = normalizeTrailer(row)
           if (deriveTelemetrySource(t) !== source) continue
           await db.trailers.put({
             ...t,
+            yardId,
             oemLastSync: 'Just now',
+            lastTelemetrySource:
+              source === 'thermo_king' ? 'thermo_king' : t.lastTelemetrySource,
             ...liveTouch(),
           })
         }
       })
-      await refresh()
+      await runTelemetryTick()
+      await refresh(yardId)
     },
     [refresh],
   )
 
   const syncOtmIdentity = useCallback(async () => {
-    const rows = await db.trailers.toArray()
-    const gates = await db.gateEvents.toArray()
+    const yardId = selectedYardIdRef.current
+    const rows = await db.trailers.where('yardId').equals(yardId).toArray()
+    const gates = await db.gateEvents.where('yardId').equals(yardId).toArray()
     const byId = new Map(rows.map((row) => [row.id, normalizeTrailer(row)]))
     await db.transaction('rw', db.trailers, db.gateEvents, async () => {
       for (const row of rows) {
         const t = normalizeTrailer(row)
         await db.trailers.put({
           ...t,
+          yardId,
           number: t.number.trim().toUpperCase(),
           carrier: t.carrier.trim(),
           ownership: t.ownership,
@@ -601,12 +774,13 @@ export function YardProvider({ children }: { children: ReactNode }) {
         if (!trailer) continue
         await db.gateEvents.put({
           ...g,
+          yardId,
           trailerNumber: trailer.number,
           carrier: trailer.carrier,
         })
       }
     })
-    await refresh()
+    await refresh(yardId)
     return rows.length
   }, [refresh])
 
@@ -744,7 +918,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         trailer.seal ||
         `SL-${Math.floor(90000 + Math.random() * 9999)}`
 
-      const yardLayout = await loadYardLayout()
+      const yardLayout = await loadYardLayout(selectedYardIdRef.current)
       const laneName = (input.lane ?? '').trim()
       const inboundLanes = yardLayout.lanes.filter((l) =>
         gateLaneSupportsDirection(l, 'in'),
@@ -777,7 +951,9 @@ export function YardProvider({ children }: { children: ReactNode }) {
       if (input.slot?.trim()) {
         const slotLabel = input.slot.trim()
         const currentSlots = buildSlots(
-          (await db.trailers.toArray()).map(normalizeTrailer),
+          (await db.trailers.where('yardId').equals(selectedYardIdRef.current).toArray()).map(
+            normalizeTrailer,
+          ),
           yardLayout,
         )
         const target = currentSlots.find(
@@ -818,7 +994,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
           : trailer.notes,
       }
 
-      const movement = stampMovement({
+      const movement = stampMovement(selectedYardIdRef.current, {
         id: `m-${Date.now()}`,
         trailerNumber: next.number,
         trailerId: next.id,
@@ -831,7 +1007,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
           : `Gate check-in · ${selectedLane.name}`,
       })
 
-      const gate = stampGateEvent({
+      const gate = stampGateEvent(selectedYardIdRef.current, {
         id: `g-${Date.now()}`,
         direction: 'in',
         trailerNumber: next.number,
@@ -854,6 +1030,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
           if (slot) {
             const slotMove: Movement = {
               id: `m-${Date.now()}-slot`,
+              yardId: selectedYardIdRef.current,
               time: timeNow(),
               trailerNumber: next.number,
               trailerId: next.id,
@@ -893,7 +1070,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       if (!slotLabel) throw new Error('Select a parking slot.')
 
       const allTrailers = (await db.trailers.toArray()).map(normalizeTrailer)
-      const layout = await loadYardLayout()
+      const layout = await loadYardLayout(selectedYardIdRef.current)
       const slotList = buildSlots(allTrailers, layout)
       const target = slotList.find(
         (s) => s.type === 'parking' && s.label === slotLabel,
@@ -924,6 +1101,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
       const movement: Movement = {
         id: `m-${Date.now()}`,
+        yardId: selectedYardIdRef.current,
         time: timeNow(),
         trailerNumber: next.number,
         trailerId: next.id,
@@ -980,7 +1158,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       }
       if (!trailerNeedsDock(trailer)) {
         throw new Error(
-          `${trailer.number} does not require dock — stage for departure from Yards, or enable Dock required.`,
+          `${trailer.number} does not require dock — stage for departure from Yard Map, or enable Dock required.`,
         )
       }
 
@@ -988,7 +1166,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       if (!doorLabel) throw new Error('Select a dock door.')
 
       const allTrailers = (await db.trailers.toArray()).map(normalizeTrailer)
-      const yardLayout = await loadYardLayout()
+      const yardLayout = await loadYardLayout(selectedYardIdRef.current)
       const slotList = buildSlots(allTrailers, yardLayout)
       const door = slotList.find(
         (s) => s.type === 'dock' && s.label === doorLabel,
@@ -1015,6 +1193,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
       const movement: Movement = {
         id: `m-${Date.now()}`,
+        yardId: selectedYardIdRef.current,
         time: timeNow(),
         trailerNumber: next.number,
         trailerId: next.id,
@@ -1064,6 +1243,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
       const movement: Movement = {
         id: `m-${Date.now()}`,
+        yardId: selectedYardIdRef.current,
         time: timeNow(),
         trailerNumber: next.number,
         trailerId: next.id,
@@ -1115,6 +1295,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
       const movement: Movement = {
         id: `m-${Date.now()}`,
+        yardId: selectedYardIdRef.current,
         time: timeNow(),
         trailerNumber: next.number,
         trailerId: next.id,
@@ -1174,7 +1355,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         )
       }
 
-      const yardLayout = await loadYardLayout()
+      const yardLayout = await loadYardLayout(selectedYardIdRef.current)
       const outboundLanes = yardLayout.lanes.filter((l) =>
         gateLaneSupportsDirection(l, 'out'),
       )
@@ -1204,6 +1385,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
       const movement: Movement = {
         id: `m-${Date.now()}`,
+        yardId: selectedYardIdRef.current,
         time: timeNow(),
         trailerNumber: next.number,
         trailerId: next.id,
@@ -1216,6 +1398,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
       const gate: GateEvent = {
         id: `g-${Date.now()}`,
+        yardId: selectedYardIdRef.current,
         time: timeNow(),
         direction: 'out',
         trailerNumber: next.number,
@@ -1248,13 +1431,13 @@ export function YardProvider({ children }: { children: ReactNode }) {
     if (!Number.isFinite(count) || count < 1 || count > 20) {
       throw new Error('Add between 1 and 20 dock doors at a time.')
     }
-    const current = await loadYardLayout()
+    const current = await loadYardLayout(selectedYardIdRef.current)
     const nextCount = current.dockCount + count
     if (nextCount > 64) {
       throw new Error('Yard supports a maximum of 64 dock doors.')
     }
     const next: YardLayout = { ...current, dockCount: nextCount }
-    await saveYardLayout(next)
+    await saveYardLayout(selectedYardIdRef.current, next)
     setLayout(next)
     return next
   }, [])
@@ -1269,7 +1452,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       `lane-${Date.now().toString(36)}`
     if (!id) throw new Error('Lane id is required.')
 
-    const current = await loadYardLayout()
+    const current = await loadYardLayout(selectedYardIdRef.current)
     if (
       current.lanes.some(
         (l) =>
@@ -1293,14 +1476,14 @@ export function YardProvider({ children }: { children: ReactNode }) {
       ...current,
       lanes: [...current.lanes, lane],
     }
-    await saveYardLayout(next)
+    await saveYardLayout(selectedYardIdRef.current, next)
     setLayout(next)
     return lane
   }, [])
 
   const updateGateLane = useCallback(
     async (laneId: string, input: UpdateGateLaneInput) => {
-      const current = await loadYardLayout()
+      const current = await loadYardLayout(selectedYardIdRef.current)
       const idx = current.lanes.findIndex((l) => l.id === laneId)
       if (idx < 0) throw new Error('Gate lane not found.')
 
@@ -1332,7 +1515,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...current,
         lanes: current.lanes.map((l, i) => (i === idx ? updated : l)),
       }
-      await saveYardLayout(next)
+      await saveYardLayout(selectedYardIdRef.current, next)
       setLayout(next)
       return updated
     },
@@ -1341,7 +1524,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
 
   const setGateLaneStatus = useCallback(
     async (laneId: string, status: GateLaneStatus) => {
-      const current = await loadYardLayout()
+      const current = await loadYardLayout(selectedYardIdRef.current)
       const idx = current.lanes.findIndex((l) => l.id === laneId)
       if (idx < 0) throw new Error('Gate lane not found.')
 
@@ -1373,7 +1556,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...current,
         lanes: current.lanes.map((l, i) => (i === idx ? updated : l)),
       }
-      await saveYardLayout(next)
+      await saveYardLayout(selectedYardIdRef.current, next)
       setLayout(next)
       return updated
     },
@@ -1391,12 +1574,18 @@ export function YardProvider({ children }: { children: ReactNode }) {
     gateEvents,
     metrics,
     ready,
+    selectedYardId,
+    selectedYard,
+    availableYards,
+    yardSwitching,
+    selectYard,
     getTrailer,
     getSlot,
     availableParkingSlots,
     checkInEligible,
     addTrailer,
     updateTrailer,
+    recordManualTelemetry,
     syncOemTelemetry,
     syncOtmIdentity,
     setTrailerStatus,

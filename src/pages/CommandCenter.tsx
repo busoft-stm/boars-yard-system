@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  SITE,
   isThermoKingConnected,
   trailerHasOpsHold,
   displayYardStatus,
@@ -49,7 +48,7 @@ function slaLabel(row: ExceptionRow) {
 
 export function CommandCenter() {
   const navigate = useNavigate()
-  const { trailers, gateEvents, metrics: m, getTrailer } = useYard()
+  const { trailers, gateEvents, metrics: m, getTrailer, selectedYard } = useYard()
   const { rows: exceptionRows } = useExceptions()
 
   const onSiteTrailers = useMemo(
@@ -245,7 +244,6 @@ export function CommandCenter() {
     <div className="page-enter ops-dash">
       <div className="page-head">
         <div>
-          <div className="eyebrow">{SITE.name}</div>
           <h1>Dashboard</h1>
           <p>
             Review site occupancy, Cold Chain status, and open exceptions.
@@ -255,7 +253,7 @@ export function CommandCenter() {
         </div>
         <div className="meta-chip">
           <span className="meta-dot" />
-          Live · {SITE.asOf}
+          Live · {selectedYard.asOf}
         </div>
       </div>
 
@@ -269,7 +267,7 @@ export function CommandCenter() {
         <OpsKpiCard
           label="Yard occupancy"
           value={`${m.occupancy}%`}
-          note="Open Yards for zone / slot map"
+          note="Open Yard Map for zones and slots"
           onClick={() => navigate('/yards')}
         />
         <OpsKpiCard
@@ -723,7 +721,7 @@ export function CommandCenter() {
             className="btn btn-primary"
             onClick={() => navigate('/yards')}
           >
-            Open Yards
+            Open Yard Map
           </button>
           <button
             type="button"

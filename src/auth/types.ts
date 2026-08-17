@@ -7,4 +7,5 @@ export type AuthUser = {
   role: UserRole
   roleLabel: string
   site: string
+  sites: string[]
 }

@@ -2,11 +2,13 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react'
 import type { SnackbarTone } from '../components/Snackbar'
+import { useYard } from '../yard/YardContext'
 
 export type NotificationTone = 'critical' | 'warn' | 'info'
 
@@ -89,8 +91,14 @@ function splitMessage(message: string): { title: string; detail: string } {
 }
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
+  const { selectedYardId } = useYard()
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [readAt, setReadAt] = useState(0)
+
+  useEffect(() => {
+    setNotifications([])
+    setReadAt(Date.now())
+  }, [selectedYardId])
 
   const pushNotification = useCallback(
     (input: {

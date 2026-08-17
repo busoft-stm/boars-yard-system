@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useYard } from '../yard/YardContext'
 import { formatTemp } from '../components/Badges'
 import { MaterialIcon } from '../components/MaterialIcon'
+import { UiSelect } from '../components/UiSelect'
 
 export function MobileInspect() {
   const navigate = useNavigate()
@@ -50,25 +51,24 @@ export function MobileInspect() {
       <section className="m-section">
         <h2 className="m-section-label">Trailer</h2>
         <div className="m-inset-group m-form-group">
-          <label className="m-form-row">
+          <div className="m-form-row">
             <span>Unit</span>
-            <select
+            <UiSelect
               value={trailerId}
-              onChange={(e) => {
-                setTrailerId(e.target.value)
-                const t = getTrailer(e.target.value)
+              searchable={false}
+              options={queue.map((t) => ({
+                value: t.id,
+                label: `${t.number} · ${t.slot ?? 'Gate'}`,
+              }))}
+              onChange={(v) => {
+                setTrailerId(v)
+                const t = getTrailer(v)
                 setTemp(t?.actual?.toString() ?? '')
                 setFuel(t?.fuelPct?.toString() ?? '')
                 setSaved(false)
               }}
-            >
-              {queue.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.number} · {t.slot ?? 'Gate'}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
           {trailer ? (
             <div className="m-row">
               <div className="m-row-body">

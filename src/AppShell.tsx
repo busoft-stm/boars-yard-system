@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   NavLink,
   Navigate,
@@ -12,80 +12,38 @@ import {
   IconAccount,
   IconException,
   IconNotifications,
-  IconSearch,
   ModalCloseBtn,
 } from './components/ActionIcons'
 import { BrandLogo } from './components/BrandLogo'
 import { MaterialIcon } from './components/MaterialIcon'
+import { NavIcon, type NavIconName } from './components/NavIcons'
+import { useConfirmDialog } from './components/ConfirmDialog'
+import { UiSelect } from './components/UiSelect'
 import { roleCanAccess, roleHomePath } from './data/users'
 import { useYard } from './yard/YardContext'
 import { useExceptions } from './exceptions/ExceptionsContext'
 import { useNotifications } from './notifications/NotificationsContext'
 import { useSmartYard } from './smart/SmartYardContext'
 import { SMART_ALERT_LABELS } from './data/smartEnterprise'
-import type { Trailer } from './data/trailers'
-
-const SEARCH_RESULT_LIMIT = 8
-
-function trailerMatchRank(t: Trailer, q: string) {
-  const number = t.number.toLowerCase()
-  if (number === q) return 0
-  if (number.startsWith(q)) return 1
-  if (number.includes(q)) return 2
-  const hay =
-    `${t.seal} ${t.slot ?? ''} ${t.fleetAssetId ?? ''} ${t.carrier}`.toLowerCase()
-  if (hay.includes(q)) return 3
-  return -1
-}
-
-function filterTrailerSuggestions(trailers: Trailer[], raw: string) {
-  const q = raw.trim().toLowerCase()
-  if (!q) return []
-  return trailers
-    .map((t) => ({ t, rank: trailerMatchRank(t, q) }))
-    .filter((x) => x.rank >= 0)
-    .sort((a, b) => a.rank - b.rank || a.t.number.localeCompare(b.t.number))
-    .slice(0, SEARCH_RESULT_LIMIT)
-    .map((x) => x.t)
-}
-
-function highlightMatch(text: string, raw: string) {
-  const q = raw.trim()
-  if (!q) return text
-  const i = text.toLowerCase().indexOf(q.toLowerCase())
-  if (i < 0) return text
-  return (
-    <>
-      {text.slice(0, i)}
-      <mark>{text.slice(i, i + q.length)}</mark>
-      {text.slice(i + q.length)}
-    </>
-  )
-}
-
-function trailerSearchMeta(t: Trailer) {
-  if (t.status === 'Departed') return 'Off site'
-  if (t.slot) return `${t.status} · ${t.slot}`
-  return t.status
-}
 
 const links: {
   to: string
   label: string
-  icon: string
+  icon: NavIconName
   end?: boolean
   adminOnly?: boolean
 }[] = [
-  { to: '/', label: 'Dashboard', icon: 'space_dashboard', end: true },
-  { to: '/users', label: 'Users', icon: 'group', adminOnly: true },
-  { to: '/yards', label: 'Yards', icon: 'map' },
-  { to: '/trailers', label: 'Trailers', icon: 'local_shipping' },
+  { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+  { to: '/users', label: 'Users', icon: 'users', adminOnly: true },
+  { to: '/sites', label: 'Sites', icon: 'sites', adminOnly: true },
+  { to: '/yards', label: 'Yard Map', icon: 'yard-map' },
+  { to: '/trailers', label: 'Trailers', icon: 'trailers' },
   { to: '/devices', label: 'Trailer Devices', icon: 'devices' },
-  { to: '/gate', label: 'Gates', icon: 'sensor_door' },
-  { to: '/movements', label: 'Movements', icon: 'swap_horiz' },
-  { to: '/temperature', label: 'Cold Chain', icon: 'ac_unit' },
-  { to: '/exceptions', label: 'Exceptions', icon: 'warning' },
-  { to: '/integrations', label: 'Integrations', icon: 'hub', adminOnly: true },
+  { to: '/gate', label: 'Gates', icon: 'gates' },
+  { to: '/movements', label: 'Movements', icon: 'movements' },
+  { to: '/temperature', label: 'Cold Chain', icon: 'cold-chain' },
+  { to: '/exceptions', label: 'Exceptions', icon: 'exceptions' },
+  { to: '/integrations', label: 'Integrations', icon: 'integrations', adminOnly: true },
 ]
 
 type NotifTone = 'critical' | 'warn' | 'info'
@@ -100,7 +58,18 @@ type HeaderNotification = {
 
 export function AppShell() {
   const { user, logout, canManageUsers } = useAuth()
-  const { metrics, trailers, gateEvents } = useYard()
+  const {
+    metrics,
+    trailers,
+    gateEvents,
+    getTrailer,
+    ready: yardReady,
+    selectedYard,
+    selectedYardId,
+    availableYards,
+    yardSwitching,
+    selectYard,
+  } = useYard()
   const { rows: exceptionRows } = useExceptions()
   const {
     notifications: liveNotifications,
@@ -108,6 +77,7 @@ export function AppShell() {
     markAllRead,
   } = useNotifications()
   const { smartAlerts } = useSmartYard()
+  const { confirm, dialog: confirmDialog } = useConfirmDialog()
   const navigate = useNavigate()
   const location = useLocation()
   const openExceptions = exceptionRows.filter((r) => r.status !== 'resolved')
@@ -117,11 +87,7 @@ export function AppShell() {
   const [accountPanel, setAccountPanel] = useState<'profile' | 'password' | null>(
     null,
   )
-  const [searchQ, setSearchQ] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [searchIndex, setSearchIndex] = useState(0)
   const headerRef = useRef<HTMLElement>(null)
-  const searchWrapRef = useRef<HTMLDivElement>(null)
 
   const baselineNotifications = useMemo(() => {
     const items: HeaderNotification[] = []
@@ -201,32 +167,21 @@ export function AppShell() {
     return roleCanAccess(user.role, l.to)
   })
 
-  const canSearchTrailers = !!user && roleCanAccess(user.role, '/trailers')
-  const searchSuggestions = useMemo(
-    () => (canSearchTrailers ? filterTrailerSuggestions(trailers, searchQ) : []),
-    [canSearchTrailers, trailers, searchQ],
-  )
-  const searchListId = 'header-trailer-search-list'
-  const showSearchResults = searchOpen && searchQ.trim().length > 0 && canSearchTrailers
-
   useEffect(() => {
-    setSearchIndex(0)
-  }, [searchQ])
-
-  useEffect(() => {
-    setSearchOpen(false)
-  }, [location.pathname])
-
-  useEffect(() => {
-    if (!searchOpen) return
-    function onDoc(e: MouseEvent) {
-      if (!searchWrapRef.current?.contains(e.target as Node)) {
-        setSearchOpen(false)
-      }
+    if (!yardReady || yardSwitching) return
+    if (!location.pathname.startsWith('/trailer/')) return
+    const id = location.pathname.slice('/trailer/'.length).split('/')[0]
+    if (id && !getTrailer(id)) {
+      navigate('/trailers', { replace: true })
     }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [searchOpen])
+  }, [
+    location.pathname,
+    yardReady,
+    yardSwitching,
+    getTrailer,
+    navigate,
+    trailers,
+  ])
 
   useEffect(() => {
     if (!notifOpen && !headerProfileOpen && !helpOpen) return
@@ -242,7 +197,6 @@ export function AppShell() {
         setNotifOpen(false)
         setHeaderProfileOpen(false)
         setHelpOpen(false)
-        setSearchOpen(false)
       }
     }
     document.addEventListener('mousedown', onDoc)
@@ -258,60 +212,26 @@ export function AppShell() {
     void logout().then(() => navigate('/login', { replace: true }))
   }
 
-  function closeSearch() {
-    setSearchOpen(false)
-    setSearchIndex(0)
-  }
-
-  function goToTrailer(id: string) {
-    setSearchQ('')
-    closeSearch()
-    navigate(`/trailer/${id}`)
-  }
-
-  function handleSearch(e: FormEvent) {
-    e.preventDefault()
-    if (!canSearchTrailers) return
-    const highlighted = searchSuggestions[searchIndex]
-    if (highlighted) {
-      goToTrailer(highlighted.id)
-      return
-    }
-    const q = searchQ.trim().toLowerCase()
-    if (!q) return
-    const trailer = filterTrailerSuggestions(trailers, q)[0]
-    if (trailer) {
-      goToTrailer(trailer.id)
-      return
-    }
-    closeSearch()
-    navigate('/trailers')
-  }
-
-  function onSearchKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      closeSearch()
-      e.currentTarget.blur()
-      return
-    }
-    if (!searchSuggestions.length) return
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setSearchOpen(true)
-      setSearchIndex((i) => Math.min(i + 1, searchSuggestions.length - 1))
-      return
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setSearchOpen(true)
-      setSearchIndex((i) => Math.max(i - 1, 0))
-    }
+  async function handleYardChange(nextId: string) {
+    if (nextId === selectedYardId) return
+    const nextYard = availableYards.find((yard) => yard.id === nextId)
+    const ok = await confirm({
+      title: 'Switch yard?',
+      message: nextYard
+        ? `Leave ${selectedYard.name} and load ${nextYard.name} · ${nextYard.code}? Yard data on this screen will refresh.`
+        : 'Load a different yard? Yard data on this screen will refresh.',
+      confirmLabel: 'Switch yard',
+      cancelLabel: 'Stay here',
+    })
+    if (!ok) return
+    setNotifOpen(false)
+    setHeaderProfileOpen(false)
+    await selectYard(nextId)
   }
 
   const pathBlocked =
     !!user &&
-    (location.pathname === '/users'
+    (location.pathname === '/users' || location.pathname === '/sites'
       ? !canManageUsers
       : !roleCanAccess(user.role, location.pathname))
 
@@ -319,7 +239,12 @@ export function AppShell() {
   const movementsActive = location.pathname.startsWith('/movements')
 
   return (
-    <div className="app app-shell">
+    <>
+    <div
+      className="app app-shell"
+      aria-busy={yardSwitching}
+      style={{ pointerEvents: yardSwitching ? 'none' : undefined }}
+    >
       <aside className="sidebar">
         <div className="sidebar-brand">
           <BrandLogo className="brand-logo sidebar-logo" size={44} />
@@ -333,7 +258,7 @@ export function AppShell() {
           <div className="sidebar-nav-scroll">
             {visibleLinks.map((l) => (
               <NavLink key={l.to} to={l.to} end={l.end} className="sidebar-nav-link">
-                <MaterialIcon name={l.icon} size={20} />
+                <NavIcon name={l.icon} />
                 <span>{l.label}</span>
               </NavLink>
             ))}
@@ -348,7 +273,7 @@ export function AppShell() {
                 setHelpOpen(true)
               }}
             >
-              <MaterialIcon name="support_agent" size={20} />
+              <NavIcon name="support" />
               <span>Support</span>
             </button>
             <button
@@ -356,7 +281,7 @@ export function AppShell() {
               className="sidebar-nav-link sidebar-nav-action"
               onClick={handleLogout}
             >
-              <MaterialIcon name="logout" size={20} />
+              <NavIcon name="logout" />
               <span>Logout</span>
             </button>
           </div>
@@ -365,79 +290,32 @@ export function AppShell() {
 
       <div className="shell-main">
         <header className="app-top-header" ref={headerRef}>
-          <div
-            className={`app-top-search-wrap${showSearchResults ? ' is-open' : ''}`}
-            ref={searchWrapRef}
-          >
-            <form className="app-top-search" onSubmit={handleSearch} role="search">
-              <IconSearch size={20} />
-              <input
-                type="search"
-                value={searchQ}
-                onChange={(e) => {
-                  setSearchQ(e.target.value)
-                  setSearchOpen(true)
-                  setNotifOpen(false)
-                  setHeaderProfileOpen(false)
+          <div className="app-top-search-wrap">
+            <div
+              className={`app-top-search app-top-yard${
+                availableYards.length <= 1 ? ' is-locked' : ''
+              }`}
+            >
+              <UiSelect
+                variant="plain"
+                value={selectedYardId}
+                disabled={yardSwitching || availableYards.length <= 1}
+                aria-label="Select yard"
+                searchable={false}
+                leading={<MaterialIcon name="map" size={20} />}
+                options={availableYards.map((yard) => ({
+                  value: yard.id,
+                  label: `${yard.name} · ${yard.code}`,
+                }))}
+                onChange={handleYardChange}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setNotifOpen(false)
+                    setHeaderProfileOpen(false)
+                  }
                 }}
-                onFocus={() => {
-                  if (searchQ.trim()) setSearchOpen(true)
-                }}
-                onKeyDown={onSearchKeyDown}
-                placeholder="Search trailer number…"
-                aria-label="Search trailer number"
-                aria-autocomplete="list"
-                aria-expanded={showSearchResults}
-                aria-controls={searchListId}
-                aria-activedescendant={
-                  showSearchResults && searchSuggestions[searchIndex]
-                    ? `${searchListId}-${searchSuggestions[searchIndex].id}`
-                    : undefined
-                }
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
               />
-            </form>
-            {showSearchResults ? (
-              <ul
-                id={searchListId}
-                className="app-top-search-results"
-                role="listbox"
-                aria-label="Matching trailers"
-              >
-                {searchSuggestions.map((t, i) => (
-                  <li key={t.id} role="presentation">
-                    <button
-                      type="button"
-                      id={`${searchListId}-${t.id}`}
-                      role="option"
-                      aria-selected={i === searchIndex}
-                      className={`app-top-search-option${
-                        i === searchIndex ? ' is-active' : ''
-                      }`}
-                      onMouseEnter={() => setSearchIndex(i)}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => goToTrailer(t.id)}
-                    >
-                      <span className="app-top-search-option-id">
-                        {highlightMatch(t.number, searchQ)}
-                      </span>
-                      <span className="app-top-search-option-meta">
-                        {trailerSearchMeta(t)}
-                        {t.carrier ? ` · ${t.carrier}` : ''}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-                {!searchSuggestions.length ? (
-                  <li className="app-top-search-empty" role="option" aria-selected={false}>
-                    No matching trailers
-                  </li>
-                ) : null}
-              </ul>
-            ) : null}
+            </div>
           </div>
 
           <nav className="app-top-links" aria-label="Quick">
@@ -483,7 +361,6 @@ export function AppShell() {
                     return next
                   })
                   setHeaderProfileOpen(false)
-                  setSearchOpen(false)
                 }}
               >
                 <IconNotifications size={22} />
@@ -555,7 +432,6 @@ export function AppShell() {
                 onClick={() => {
                   setHeaderProfileOpen((v) => !v)
                   setNotifOpen(false)
-                  setSearchOpen(false)
                 }}
               >
                 <IconAccount size={24} />
@@ -666,5 +542,34 @@ export function AppShell() {
         </div>
       ) : null}
     </div>
+    {confirmDialog}
+    {yardSwitching ? (
+      <div className="yard-switch-overlay" role="status" aria-live="polite">
+        <div className="yard-switch-overlay-card">
+          <div className="yard-switch-scene" aria-hidden>
+            <MaterialIcon
+              name="location_on"
+              size={22}
+              filled
+              className="yard-switch-pin"
+            />
+            <div className="yard-switch-road">
+              <span className="yard-switch-dashes" />
+              <span className="yard-switch-truck">
+                <MaterialIcon name="local_shipping" size={30} filled />
+              </span>
+            </div>
+            <MaterialIcon
+              name="warehouse"
+              size={22}
+              filled
+              className="yard-switch-pin is-dest"
+            />
+          </div>
+          <p>Loading {selectedYard.name}…</p>
+        </div>
+      </div>
+    ) : null}
+    </>
   )
 }

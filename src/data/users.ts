@@ -1,4 +1,4 @@
-import { SITE } from './trailers'
+import { DEFAULT_YARD, YARD_SITES, yardById, yardIdForUserSite } from './yards'
 
 export type UserRole =
   | 'admin'
@@ -16,7 +16,10 @@ export type ManagedUser = {
   email: string
   role: UserRole
   status: UserStatus
+  /** Primary / home yard (first assigned). */
   site: string
+  /** Yards this user may access after login. */
+  sites: string[]
   lastActive: string
   phone?: string
   /** Plain-text demo password — set on create; admin can change from Users. */
@@ -26,10 +29,28 @@ export type ManagedUser = {
 /** Default password for seeded demo accounts. */
 export const DEFAULT_USER_PASSWORD = 'yard-demo'
 
-/** Yards / DCs a user can be assigned to. Multi-yard login is later. */
-export const USER_SITES = [SITE.name, 'Sarasota, FL'] as const
+/** Yards a user can be assigned to. Non-admins only see this yard after login. */
+export const USER_SITES = YARD_SITES.map((y) => y.name)
 
-export const DEFAULT_USER_SITE = USER_SITES[0]
+export const DEFAULT_USER_SITE = DEFAULT_YARD.name
+
+export function normalizeUserSite(site: string): string {
+  return yardById(yardIdForUserSite(site)).name
+}
+
+export function normalizeUserSites(sites: string[] | undefined, fallback?: string): string[] {
+  const raw = sites?.length ? sites : fallback ? [fallback] : []
+  const names = [
+    ...new Set(raw.map((s) => s.trim()).filter(Boolean).map(normalizeUserSite)),
+  ]
+  return names.length ? names : [DEFAULT_USER_SITE]
+}
+
+export function userSitesList(
+  user: { site?: string; sites?: string[] },
+): string[] {
+  return normalizeUserSites(user.sites, user.site)
+}
 
 export function userSiteOptions(current?: string): string[] {
   const sites: string[] = [...USER_SITES]
@@ -47,6 +68,7 @@ export const ROLE_META: Record<
     description: 'Add users, set roles, and manage TracKing and OTM connections.',
     permissions: [
       'Manage users & roles',
+      'Manage Smart Yard sites',
       'All yard operations',
       'OTM / TracKing settings',
     ],
@@ -136,6 +158,19 @@ export const ROLE_NAV: Record<UserRole, string[] | 'all'> = {
   viewer: ['/', '/yards', '/trailers', '/temperature'],
 }
 
+/** Roles that can log a walk-up temperature / fuel reading. */
+export const MANUAL_TELEMETRY_ROLES: UserRole[] = [
+  'admin',
+  'site_lead',
+  'yard_ops',
+  'qa',
+  'gate',
+]
+
+export function canRecordManualTelemetry(role: UserRole) {
+  return MANUAL_TELEMETRY_ROLES.includes(role)
+}
+
 export function roleHomePath(role: UserRole) {
   const allow = ROLE_NAV[role]
   if (allow === 'all') return '/'
@@ -150,7 +185,7 @@ export function roleCanAccess(role: UserRole, path: string) {
   if (path === '/mobile' || path.startsWith('/mobile/')) {
     return allow.includes('/mobile')
   }
-  if (path === '/users') return role === 'admin'
+  if (path === '/users' || path === '/sites') return role === 'admin'
   // Legacy redirects: /alerts and /walk → /exceptions
   if (path === '/alerts' || path === '/walk') {
     return allow.includes('/exceptions')
@@ -166,6 +201,7 @@ export const seedUsers: ManagedUser[] = [
     role: 'admin',
     status: 'active',
     site: DEFAULT_USER_SITE,
+    sites: [DEFAULT_USER_SITE],
     lastActive: 'Just now',
     phone: '(614) 555-0101',
     password: DEFAULT_USER_PASSWORD,
@@ -177,6 +213,7 @@ export const seedUsers: ManagedUser[] = [
     role: 'site_lead',
     status: 'active',
     site: DEFAULT_USER_SITE,
+    sites: [DEFAULT_USER_SITE],
     lastActive: '12 min ago',
     phone: '(614) 555-0102',
     password: DEFAULT_USER_PASSWORD,
@@ -188,6 +225,7 @@ export const seedUsers: ManagedUser[] = [
     role: 'yard_ops',
     status: 'active',
     site: DEFAULT_USER_SITE,
+    sites: [DEFAULT_USER_SITE],
     lastActive: '3 min ago',
     phone: '(614) 555-0103',
     password: DEFAULT_USER_PASSWORD,
@@ -199,6 +237,7 @@ export const seedUsers: ManagedUser[] = [
     role: 'qa',
     status: 'active',
     site: DEFAULT_USER_SITE,
+    sites: [DEFAULT_USER_SITE],
     lastActive: '28 min ago',
     phone: '(614) 555-0104',
     password: DEFAULT_USER_PASSWORD,
@@ -210,6 +249,7 @@ export const seedUsers: ManagedUser[] = [
     role: 'gate',
     status: 'active',
     site: DEFAULT_USER_SITE,
+    sites: [DEFAULT_USER_SITE],
     lastActive: '1 hr ago',
     phone: '(614) 555-0105',
     password: DEFAULT_USER_PASSWORD,
@@ -220,7 +260,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'riley.nguyen@boarshead.com',
     role: 'viewer',
     status: 'active',
-    site: 'Sarasota, FL',
+    site: USER_SITES[1] ?? DEFAULT_USER_SITE,
+    sites: [USER_SITES[1] ?? DEFAULT_USER_SITE],
     lastActive: 'Yesterday',
     password: DEFAULT_USER_PASSWORD,
   },
@@ -231,6 +272,7 @@ export const seedUsers: ManagedUser[] = [
     role: 'qa',
     status: 'invited',
     site: DEFAULT_USER_SITE,
+    sites: [DEFAULT_USER_SITE],
     lastActive: 'Invite pending',
     password: DEFAULT_USER_PASSWORD,
   },
@@ -241,6 +283,7 @@ export const seedUsers: ManagedUser[] = [
     role: 'viewer',
     status: 'disabled',
     site: DEFAULT_USER_SITE,
+    sites: [DEFAULT_USER_SITE],
     lastActive: 'Mar 2, 2026',
     password: DEFAULT_USER_PASSWORD,
   },

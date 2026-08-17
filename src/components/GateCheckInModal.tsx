@@ -15,6 +15,7 @@ import { OwnBadge } from './Badges'
 import { ModalCloseBtn } from './ActionIcons'
 import { useSnackbar } from './Snackbar'
 import { useGeofence } from '../geofence/GeofenceContext'
+import { UiSelect } from './UiSelect'
 
 type Props = {
   open: boolean
@@ -227,28 +228,24 @@ export function GateCheckInModal({
             </p>
 
             <div className="form-grid">
-              <label className="field" style={{ gridColumn: '1 / -1' }}>
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <span>1. Trailer verification</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={trailerId}
-                  onChange={(e) => {
-                    setTrailerId(e.target.value)
+                  placeholder="Select trailer…"
+                  options={checkInEligible.map((t) => ({
+                    value: t.id,
+                    label: `${t.number} · ${t.carrier} · ${
+                      t.ownership === 'bh' ? 'BH' : 'Carrier'
+                    }${t.telemetry ? '' : ' · no telematics'}`,
+                  }))}
+                  onChange={(v) => {
+                    setTrailerId(v)
                     setSeal('')
                     setActualTemp('')
                   }}
-                  autoFocus
-                >
-                  <option value="">Select trailer…</option>
-                  {checkInEligible.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.number} · {t.carrier} ·{' '}
-                      {t.ownership === 'bh' ? 'BH' : 'Carrier'}
-                      {t.telemetry ? '' : ' · no telematics'}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </div>
 
               <label className="field">
                 <span>2. Seal number</span>
@@ -264,28 +261,22 @@ export function GateCheckInModal({
                 />
               </label>
 
-              <label className="field">
+              <div className="field">
                 <span>Gate lane</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={lane}
-                  onChange={(e) => setLane(e.target.value)}
+                  placeholder="No active inbound lanes"
                   disabled={!inboundLanes.length}
-                  required
-                >
-                  {!inboundLanes.length ? (
-                    <option value="">No active inbound lanes</option>
-                  ) : (
-                    inboundLanes.map((l) => (
-                      <option key={l.id} value={l.name}>
-                        {l.name}
-                        {l.direction === 'both' ? ' · flex' : ' · inbound'}
-                        {l.note ? ` · ${l.note}` : ''}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
+                  searchable={false}
+                  options={inboundLanes.map((l) => ({
+                    value: l.name,
+                    label: `${l.name}${
+                      l.direction === 'both' ? ' · flex' : ' · inbound'
+                    }${l.note ? ` · ${l.note}` : ''}`,
+                  }))}
+                  onChange={setLane}
+                />
+              </div>
 
               {needsTemp ? (
                 <label className="field">
@@ -307,26 +298,21 @@ export function GateCheckInModal({
                 </label>
               ) : null}
 
-              <label className="field" style={{ gridColumn: '1 / -1' }}>
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <span>3. Assign Trailer Device</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={deviceId}
-                  onChange={(e) => {
-                    setDeviceId(e.target.value)
+                  placeholder="Select available device…"
+                  options={availableDevices.map((d) => ({
+                    value: d.id,
+                    label: `${d.id} · ${d.deviceType} · ${d.hardwareModel} · ${LIFECYCLE_META[d.lifecycle]} · ${d.batteryPct}%`,
+                  }))}
+                  onChange={(v) => {
+                    setDeviceId(v)
                     setForceDevice(false)
                   }}
-                  required
-                >
-                  <option value="">Select available device…</option>
-                  {availableDevices.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.id} · {d.deviceType} · {d.hardwareModel} ·{' '}
-                      {LIFECYCLE_META[d.lifecycle]} · {d.batteryPct}%
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </div>
             </div>
 
             {selectedDevice && health ? (
@@ -416,21 +402,24 @@ export function GateCheckInModal({
 
             <div className="form-section">
               <div className="eyebrow">5. Parking slot (optional)</div>
-              <label className="field">
+              <div className="field">
                 <span>Assign parking now</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={slot}
-                  onChange={(e) => setSlot(e.target.value)}
-                >
-                  <option value="">Leave at gate — assign later with BLE assist</option>
-                  {parkingSlots.map((s) => (
-                    <option key={s.id} value={s.label}>
-                      {s.label} · Zone {s.zone}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  placeholder="Leave at gate — assign later with BLE assist"
+                  options={[
+                    {
+                      value: '',
+                      label: 'Leave at gate — assign later with BLE assist',
+                    },
+                    ...parkingSlots.map((s) => ({
+                      value: s.label,
+                      label: `${s.label} · Zone ${s.zone}`,
+                    })),
+                  ]}
+                  onChange={setSlot}
+                />
+              </div>
             </div>
 
             {selected ? (

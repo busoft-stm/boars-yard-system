@@ -12,6 +12,7 @@ import { AlertsPage } from './pages/AlertsPage'
 import { TrailerDetail } from './pages/TrailerDetail'
 import { LoginPage } from './pages/LoginPage'
 import { UsersPage } from './pages/UsersPage'
+import { SitesPage } from './pages/SitesPage'
 import { DockPage } from './pages/DockPage'
 import { DevicesPage } from './pages/DevicesPage'
 import { AnalyticsPage } from './pages/AnalyticsPage'
@@ -23,6 +24,7 @@ import { YardInfrastructureV2Page } from './pages/YardInfrastructureV2Page'
 import { ArchitecturePage } from './pages/ArchitecturePage'
 import { YardProvider } from './yard/YardContext'
 import { UsersProvider } from './users/UsersContext'
+import { SitesProvider } from './sites/SitesContext'
 import { DevicesProvider } from './devices/DevicesContext'
 import { SmartYardProvider } from './smart/SmartYardContext'
 import { ExceptionsProvider } from './exceptions/ExceptionsContext'
@@ -48,6 +50,7 @@ export default function App() {
         <SnackbarProvider>
           <GlobalActionTooltips />
           <UsersProvider>
+            <SitesProvider>
             <DevicesProvider>
               <AuthProvider>
                 <YardProvider>
@@ -117,6 +120,7 @@ export default function App() {
                         <Route path="integrations" element={<IntegrationsPage />} />
                         <Route path="architecture" element={<ArchitecturePage />} />
                         <Route path="users" element={<UsersPage />} />
+                        <Route path="sites" element={<SitesPage />} />
                         <Route path="trailer/:id" element={<TrailerDetail />} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                       </Route>
@@ -130,6 +134,7 @@ export default function App() {
                 </YardProvider>
               </AuthProvider>
             </DevicesProvider>
+            </SitesProvider>
           </UsersProvider>
         </SnackbarProvider>
       </DbBoot>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { TrailerRegisterModal } from '../components/TrailerRegisterModal'
+import { ManualTelemetryModal } from '../components/ManualTelemetryModal'
 import { formatDwellHours } from '../utils/usFormat'
 import { OwnBadge, StatusBadge, YardStatusPill, formatTemp } from '../components/Badges'
 import { TelemetryExplorer } from '../components/TelemetryExplorer'
@@ -20,7 +21,7 @@ import { DEVICE_KIND_META } from '../data/platform'
 import {
   REEFER_BRAND_META,
   TRAILER_TYPE_META,
-  deriveTelemetrySource,
+  latestTelemetrySource,
   formatDefaultSetpointRange,
   isThermoKingConnected,
   telemetrySourceLabel,
@@ -30,6 +31,8 @@ import {
 } from '../data/trailers'
 import { TelemetrySourceBadge } from '../components/OemBadges'
 import { useSnackbar } from '../components/Snackbar'
+import { useAuth } from '../auth/AuthContext'
+import { canRecordManualTelemetry } from '../data/users'
 
 const SENSOR_LABELS: Record<SensorStatus, string> = {
   ok: 'OK',
@@ -139,6 +142,8 @@ export function TrailerDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [editOpen, setEditOpen] = useState(false)
+  const [readingOpen, setReadingOpen] = useState(false)
+  const { user } = useAuth()
   const { getTrailer, movements, stageOutboundFromYard } = useYard()
   const { devicesForTrailer } = useDevices()
   const { getDeviceForTrailer, gpsTrackForTrailer, historyForDevice } = useSmartYard()
@@ -206,6 +211,9 @@ export function TrailerDetail() {
         : trailer.tempStatus === 'ok'
           ? '#1f6b45'
           : '#5c564e'
+  const lastManual = [...trailer.history]
+    .reverse()
+    .find((p) => p.source === 'manual')
 
   return (
     <div className="page-enter">
@@ -213,15 +221,21 @@ export function TrailerDetail() {
         <Link className="back" to="/trailers">
           ← Trailers
         </Link>
-        <div className="eyebrow">
-          {trailerLocationLabel(trailer)} · {trailer.carrier}
-        </div>
         <div className="trailer-detail-title-row">
           <h1>{trailer.number}</h1>
           <div className="btn-row">
             <YardStatusPill trailer={trailer} />
             <StatusBadge status={trailer.tempStatus} />
             <OwnBadge ownership={trailer.ownership} />
+            {user && canRecordManualTelemetry(user.role) ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setReadingOpen(true)}
+              >
+                Mark Reading
+              </button>
+            ) : null}
             {canStageOutboundFromYard(trailer) ? (
               <button
                 type="button"
@@ -259,16 +273,19 @@ export function TrailerDetail() {
               <div>
                 <div className="eyebrow">Temperature monitoring</div>
                 <h2>
-                  {isThermoKingConnected(trailer)
-                    ? 'Thermo King TracKing · live'
-                    : trailer.telemetry
-                      ? 'Reefer telemetry'
-                      : 'No telematics — manual only'}
+                  {latestTelemetrySource(trailer) === 'manual' &&
+                  trailer.actual != null
+                    ? 'Latest reading · Manual'
+                    : isThermoKingConnected(trailer)
+                      ? 'Thermo King TracKing · live'
+                      : trailer.telemetry
+                        ? 'Reefer telemetry'
+                        : 'No telematics — manual only'}
                 </h2>
               </div>
               <div className="meta-chip">
                 <TelemetrySourceBadge
-                  source={deriveTelemetrySource(trailer)}
+                  source={latestTelemetrySource(trailer)}
                   compact
                 />
                 <span style={{ marginLeft: '0.5rem' }}>
@@ -342,6 +359,17 @@ export function TrailerDetail() {
                     <label>Runtime hours</label>
                     <strong>{runtimeHours}h</strong>
                   </div>
+                  <div className="kv-item">
+                    <label>Last telemetry</label>
+                    <strong>{trailer.lastUpdate}</strong>
+                  </div>
+                  {trailer.lastTelemetrySource === 'manual' &&
+                  lastManual?.userName ? (
+                    <div className="kv-item">
+                      <label>Recorded by</label>
+                      <strong>{lastManual.userName}</strong>
+                    </div>
+                  ) : null}
                 </div>
               </>
             ) : null}
@@ -400,6 +428,13 @@ export function TrailerDetail() {
                         <label>Last telemetry</label>
                         <strong>{trailer.lastUpdate}</strong>
                       </div>
+                      {trailer.lastTelemetrySource === 'manual' &&
+                      lastManual?.userName ? (
+                        <div className="kv-item">
+                          <label>Recorded by</label>
+                          <strong>{lastManual.userName}</strong>
+                        </div>
+                      ) : null}
                     </>
                   ) : smartDevice ? (
                     <>
@@ -425,44 +460,48 @@ export function TrailerDetail() {
               </>
             ) : null}
 
-            {trailer.telemetry ? (
+            {trailer.telemetry ||
+            trailer.lastTelemetrySource === 'manual' ||
+            trailer.history.some((p) => p.source === 'manual') ? (
               <TelemetryExplorer trailer={trailer} accent={accent} />
             ) : (
               <div className="empty" style={{ textAlign: 'left', paddingLeft: 0 }}>
                 {trailer.reeferBrand === 'thermo_king'
-                  ? 'Thermo King unit is not linked to TracKing in this pilot — verify the unit ID on the trailer record or sync from Integrations.'
-                  : 'Carrier trailers are not on TracKing in this Smart Yard pilot. Watch them on Exceptions if a check is needed, until a carrier feed or supplemental device is added.'}
+                  ? 'Thermo King unit is not linked to TracKing in this pilot — record a walk-up reading, verify the unit ID, or sync from Integrations.'
+                  : 'Carrier trailers are not on TracKing in this Smart Yard pilot. Record a walk-up temperature and fuel reading to monitor them until a carrier feed is added.'}
               </div>
             )}
           </div>
 
-          {trailer.masterNotes ? (
-            <div className="note">{trailer.masterNotes}</div>
-          ) : null}
-          {trailer.notes ? <div className="note">{trailer.notes}</div> : null}
+          <div className="trailer-detail-follow">
+            {trailer.masterNotes ? (
+              <div className="note">{trailer.masterNotes}</div>
+            ) : null}
+            {trailer.notes ? <div className="note">{trailer.notes}</div> : null}
 
-          <div className="panel-head" style={{ marginTop: '1.15rem' }}>
-            <h2>Recent movements</h2>
-          </div>
-          <div className="list">
-            {history.length ? (
-              history.map((mv) => (
-                <div key={mv.id} className="list-item" style={{ cursor: 'default' }}>
-                  <span className="severity ok" />
-                  <div>
-                    <div className="trailer-id">
-                      {mv.from} → {mv.to}
-                    </div>
-                    <div className="trailer-meta">
-                      {mv.time} · {mv.by}
-                      {mv.note ? ` · ${mv.note}` : ''}
+            <div className="panel-head">
+              <h2>Recent movements</h2>
+            </div>
+            <div className="list">
+              {history.length ? (
+                history.map((mv) => (
+                  <div key={mv.id} className="list-item" style={{ cursor: 'default' }}>
+                    <span className="severity ok" />
+                    <div>
+                      <div className="trailer-id">
+                        {mv.from} → {mv.to}
+                      </div>
+                      <div className="trailer-meta">
+                        {mv.time} · {mv.by}
+                        {mv.note ? ` · ${mv.note}` : ''}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
-            ) : (
-              <div className="empty">No recent movement events</div>
-            )}
+                ))
+              ) : (
+                <div className="empty">No recent movement events</div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -481,7 +520,7 @@ export function TrailerDetail() {
                 className="btn btn-ghost"
                 onClick={() => navigate('/yards')}
               >
-                Yards
+                Yard Map
               </button>
             </div>
           </div>
@@ -736,6 +775,11 @@ export function TrailerDetail() {
         open={editOpen}
         trailer={trailer}
         onClose={() => setEditOpen(false)}
+      />
+      <ManualTelemetryModal
+        open={readingOpen}
+        trailerId={trailer.id}
+        onClose={() => setReadingOpen(false)}
       />
     </div>
   )

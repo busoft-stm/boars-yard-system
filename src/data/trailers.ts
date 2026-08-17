@@ -1,4 +1,5 @@
 import { formatRelativeAgo } from '../utils/usFormat'
+import { DEFAULT_YARD, DEFAULT_YARD_ID } from './yards'
 
 export type TempStatus = 'ok' | 'warn' | 'critical' | 'offline' | 'na'
 export type Ownership = 'bh' | 'carrier'
@@ -260,10 +261,17 @@ export const REEFER_BRAND_META: Record<ReeferBrand, string> = {
 export interface TempPoint {
   t: string
   actual: number
+  atMs?: number
+  fuelPct?: number | null
+  source?: TelemetrySource
+  userId?: string
+  userName?: string
 }
 
 export interface Trailer {
   id: string
+  /** Operating yard this record belongs to. */
+  yardId?: string
   number: string
   ownership: Ownership
   carrier: string
@@ -309,6 +317,8 @@ export interface Trailer {
   lastUpdate: string
   /** Epoch ms — last telemetry read for relative “updated” labels */
   lastTelemetryAtMs?: number
+  /** How the current actual / fuel values were last written. */
+  lastTelemetrySource?: TelemetrySource
   telemetry: boolean
   product: string
   history: TempPoint[]
@@ -346,6 +356,7 @@ export interface Slot {
 
 export interface Movement {
   id: string
+  yardId?: string
   time: string
   /** Epoch ms for sorting / recency */
   timeMs?: number
@@ -360,6 +371,7 @@ export interface Movement {
 
 export interface GateEvent {
   id: string
+  yardId?: string
   time: string
   timeMs?: number
   direction: 'in' | 'out'
@@ -381,11 +393,41 @@ function hist(base: number, drift: number[]): TempPoint[] {
 }
 
 export const SITE = {
-  name: "Boar's Head Distribution Center",
-  code: 'BHD',
-  region: 'OH',
-  timezone: 'Eastern Time',
-  asOf: 'Tue, Jul 14, 2026 · 2:14 PM ET',
+  name: DEFAULT_YARD.name,
+  code: DEFAULT_YARD.code,
+  region: DEFAULT_YARD.region,
+  timezone: DEFAULT_YARD.timezone,
+  asOf: DEFAULT_YARD.asOf,
+}
+
+export const SARASOTA_YARD_LAYOUT: YardLayout = {
+  zones: [
+    { id: 'A', name: 'Zone A', slotCount: 12, status: 'active' },
+    { id: 'B', name: 'Zone B', slotCount: 8, status: 'active' },
+  ],
+  dockCount: 4,
+  lanes: [
+    {
+      id: 'lane-1',
+      name: 'Lane 1',
+      direction: 'in',
+      status: 'active',
+      note: 'Inbound',
+    },
+    {
+      id: 'lane-2',
+      name: 'Lane 2',
+      direction: 'out',
+      status: 'active',
+      note: 'Outbound',
+    },
+  ],
+}
+
+export function defaultLayoutForYard(yardId: string): YardLayout {
+  return structuredClone(
+    yardId === 'srq' ? SARASOTA_YARD_LAYOUT : DEFAULT_YARD_LAYOUT,
+  )
 }
 
 export function defaultOemUnitId(
@@ -430,8 +472,17 @@ export function isThermoKingConnected(t: Trailer) {
   return deriveTelemetrySource(t) === 'thermo_king' && t.telemetry
 }
 
+/** Automated TracKing is live — manual readings stay in history only. */
+export function hasLiveTrackingFeed(t: Trailer) {
+  return isThermoKingConnected(t)
+}
+
+export function latestTelemetrySource(t: Trailer): TelemetrySource {
+  return t.lastTelemetrySource ?? deriveTelemetrySource(t)
+}
+
 export function telemetrySourceLabel(t: Trailer) {
-  return TELEMETRY_SOURCE_META[deriveTelemetrySource(t)]
+  return TELEMETRY_SOURCE_META[latestTelemetrySource(t)]
 }
 
 /** Midpoint (or single bound) used when applying a visit setpoint. */
@@ -550,6 +601,7 @@ export function withMasterDefaults(t: Trailer): Trailer {
     defaultSetpointMin,
     defaultSetpointMax,
     homeSite: t.homeSite?.trim() || SITE.name,
+    yardId: t.yardId === 'srq' ? 'srq' : DEFAULT_YARD_ID,
     fleetAssetId: t.fleetAssetId,
     masterNotes: t.masterNotes,
   })
@@ -790,8 +842,8 @@ export const trailers: Trailer[] = [
     direction: 'inbound',
   },
   {
-    id: 'crl-8821',
-    number: 'CRL-8821',
+    id: 'bh-8821',
+    number: 'BH-8821',
     ownership: 'carrier',
     carrier: 'ColdRun Logistics',
     slot: 'A-31',
@@ -804,7 +856,7 @@ export const trailers: Trailer[] = [
     defaultSetpointMin: null,
     defaultSetpointMax: null,
     homeSite: SITE.name,
-    fleetAssetId: 'ASSET-CRL-8821',
+    fleetAssetId: 'ASSET-BH-8821',
     seal: 'SL-77620',
     arrivedAt: 'Jul 14, 2026 · 8:40 AM',
     dwellHours: 5.6,
@@ -821,8 +873,8 @@ export const trailers: Trailer[] = [
     direction: 'inbound',
   },
   {
-    id: 'pax-1103',
-    number: 'PAX-1103',
+    id: 'bh-1103',
+    number: 'BH-1103',
     ownership: 'carrier',
     carrier: 'PaxTemp Freight',
     slot: 'C-08',
@@ -835,7 +887,7 @@ export const trailers: Trailer[] = [
     defaultSetpointMin: null,
     defaultSetpointMax: null,
     homeSite: SITE.name,
-    fleetAssetId: 'ASSET-PAX-1103',
+    fleetAssetId: 'ASSET-BH-1103',
     seal: 'SL-45001',
     arrivedAt: 'Jul 14, 2026 · 6:18 AM',
     dwellHours: 7.9,
@@ -913,8 +965,8 @@ export const trailers: Trailer[] = [
     direction: 'inbound',
   },
   {
-    id: 'ftl-440',
-    number: 'FTL-440',
+    id: 'bh-2440',
+    number: 'BH-2440',
     ownership: 'carrier',
     carrier: 'FrostLine Transport',
     slot: null,
@@ -927,7 +979,7 @@ export const trailers: Trailer[] = [
     defaultSetpointMin: null,
     defaultSetpointMax: null,
     homeSite: SITE.name,
-    fleetAssetId: 'ASSET-FTL-440',
+    fleetAssetId: 'ASSET-BH-2440',
     seal: 'SL-22109',
     arrivedAt: 'Jul 14, 2026 · 1:50 PM',
     dwellHours: 0.4,
@@ -1066,8 +1118,8 @@ export const trailers: Trailer[] = [
     direction: 'outbound',
   },
   {
-    id: 'nx-552',
-    number: 'NX-552',
+    id: 'bh-1552',
+    number: 'BH-1552',
     ownership: 'carrier',
     carrier: 'NorthEx Carriers',
     slot: 'A-18',
@@ -1080,7 +1132,7 @@ export const trailers: Trailer[] = [
     defaultSetpointMin: null,
     defaultSetpointMax: null,
     homeSite: SITE.name,
-    fleetAssetId: 'ASSET-NX-552',
+    fleetAssetId: 'ASSET-BH-1552',
     seal: 'SL-33018',
     arrivedAt: 'Jul 14, 2026 · 10:50 AM',
     dwellHours: 3.4,
@@ -1189,8 +1241,8 @@ export const trailers: Trailer[] = [
     direction: 'inbound',
   },
   {
-    id: 'cx-9901',
-    number: 'CX-9901',
+    id: 'bh-9901',
+    number: 'BH-9901',
     ownership: 'carrier',
     carrier: 'Carrier partner',
     slot: null,
@@ -1203,7 +1255,7 @@ export const trailers: Trailer[] = [
     defaultSetpointMin: null,
     defaultSetpointMax: null,
     homeSite: SITE.name,
-    fleetAssetId: 'ASSET-CX-9901',
+    fleetAssetId: 'ASSET-BH-9901',
     seal: 'SL-00001',
     arrivedAt: 'Jul 11, 2026 · 11:20 AM',
     dwellHours: 0,
@@ -1267,8 +1319,8 @@ export const movements: Movement[] = [
   {
     id: 'm1',
     time: '1:52 PM',
-    trailerNumber: 'FTL-440',
-    trailerId: 'ftl-440',
+    trailerNumber: 'BH-2440',
+    trailerId: 'bh-2440',
     type: 'gate_in',
     from: 'Highway',
     to: 'Gate Lane 2',
@@ -1319,8 +1371,8 @@ export const movements: Movement[] = [
   {
     id: 'm6',
     time: '10:55 AM',
-    trailerNumber: 'NX-552',
-    trailerId: 'nx-552',
+    trailerNumber: 'BH-1552',
+    trailerId: 'bh-1552',
     type: 'gate_in',
     from: 'Highway',
     to: 'A-18',
@@ -1350,8 +1402,8 @@ export const movements: Movement[] = [
   {
     id: 'm9',
     time: '8:42 AM',
-    trailerNumber: 'CRL-8821',
-    trailerId: 'crl-8821',
+    trailerNumber: 'BH-8821',
+    trailerId: 'bh-8821',
     type: 'gate_in',
     from: 'Highway',
     to: 'A-31',
@@ -1374,8 +1426,8 @@ export const gateEvents: GateEvent[] = [
     id: 'g1',
     time: '1:52 PM',
     direction: 'in',
-    trailerNumber: 'FTL-440',
-    trailerId: 'ftl-440',
+    trailerNumber: 'BH-2440',
+    trailerId: 'bh-2440',
     carrier: 'FrostLine Transport',
     seal: 'SL-22109',
     appointment: '2:00 PM',
@@ -1386,10 +1438,10 @@ export const gateEvents: GateEvent[] = [
     id: 'g2',
     time: '1:10 PM',
     direction: 'out',
-    trailerNumber: 'BH-3099',
-    trailerId: 'bh-3099',
+    trailerNumber: 'BH-5501',
+    trailerId: 'bh-5501',
     carrier: "Boar’s Head",
-    seal: 'SL-95880',
+    seal: 'SL-00000',
     status: 'cleared',
     lane: 'Lane 1',
   },
@@ -1409,10 +1461,10 @@ export const gateEvents: GateEvent[] = [
     id: 'g4',
     time: '11:05 AM',
     direction: 'out',
-    trailerNumber: 'PAX-902',
-    trailerId: 'pax-902',
-    carrier: 'PaxTemp Freight',
-    seal: 'SL-44110',
+    trailerNumber: 'BH-9901',
+    trailerId: 'bh-9901',
+    carrier: 'Carrier partner',
+    seal: 'SL-00001',
     status: 'cleared',
     lane: 'Lane 2',
   },
@@ -1420,8 +1472,8 @@ export const gateEvents: GateEvent[] = [
     id: 'g5',
     time: '10:55 AM',
     direction: 'in',
-    trailerNumber: 'NX-552',
-    trailerId: 'nx-552',
+    trailerNumber: 'BH-1552',
+    trailerId: 'bh-1552',
     carrier: 'NorthEx Carriers',
     seal: 'SL-33018',
     appointment: '11:00 AM',

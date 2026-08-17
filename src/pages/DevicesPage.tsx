@@ -38,6 +38,7 @@ import {
 import { isOnSite } from '../data/trailers'
 import { useSmartYard } from '../smart/SmartYardContext'
 import { useYard } from '../yard/YardContext'
+import { UiSelect } from '../components/UiSelect'
 
 const LIFECYCLE_TONES: Record<SmartLifecycle, string> = {
   available: 'ok',
@@ -454,7 +455,6 @@ export function DevicesPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Device inventory</div>
           <div className="title-with-info">
             <h1>Trailer Devices</h1>
             <button
@@ -988,29 +988,24 @@ export function DevicesPage() {
                   <strong className="mono">{installId}</strong>
                 </div>
                 <div className="form-grid">
-                  <label className="field">
+                  <div className="field">
                     <span>Device type</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={installModel}
-                      onChange={(e) =>
-                        applyDeviceClassDefaults(
-                          e.target.value as SmartDeviceClass,
-                        )
+                      searchable={false}
+                      options={SMART_DEVICE_CLASSES.map((m) => ({
+                        value: m,
+                        label: SMART_DEVICE_CLASS_META[m].label,
+                      }))}
+                      onChange={(v) =>
+                        applyDeviceClassDefaults(v as SmartDeviceClass)
                       }
-                      autoFocus
-                    >
-                      {SMART_DEVICE_CLASSES.map((m) => (
-                        <option key={m} value={m}>
-                          {SMART_DEVICE_CLASS_META[m].label}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     <span className="trailer-meta" style={{ marginTop: '0.35rem' }}>
                       {SMART_DEVICE_CLASS_META[installModel].description}. Type
                       is for inventory only — toggle capabilities below.
                     </span>
-                  </label>
+                  </div>
                   <label className="field">
                     <span>Device model</span>
                     <input
@@ -1040,26 +1035,23 @@ export function DevicesPage() {
                       placeholder="e.g. 3.4.2"
                     />
                   </label>
-                  <label className="field">
+                  <div className="field">
                     <span>Connectivity</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={installConnectivityProfile}
-                      onChange={(e) =>
+                      placeholder="Select connectivity…"
+                      searchable={false}
+                      options={CONNECTIVITY_PROFILES.map((p) => ({
+                        value: p,
+                        label: CONNECTIVITY_PROFILE_META[p].label,
+                      }))}
+                      onChange={(v) =>
                         setInstallConnectivityProfile(
-                          e.target.value as ConnectivityProfile | '',
+                          v as ConnectivityProfile | '',
                         )
                       }
-                      required
-                    >
-                      <option value="">Select connectivity…</option>
-                      {CONNECTIVITY_PROFILES.map((p) => (
-                        <option key={p} value={p}>
-                          {CONNECTIVITY_PROFILE_META[p].label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
                   <div className="field" style={{ gridColumn: '1 / -1' }}>
                     <span>Device capabilities</span>
                     <div className="capability-picker">
@@ -1170,23 +1162,20 @@ export function DevicesPage() {
                 Pick an on-site or gate-waiting trailer. Platform features enable
                 from this device&apos;s capabilities on assignment.
               </p>
-              <label className="field">
+              <div className="field">
                 <span>Trailer</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={assignTrailerId}
-                  onChange={(e) => setAssignTrailerId(e.target.value)}
-                  autoFocus
-                >
-                  <option value="">Select trailer…</option>
-                  {assignableTrailers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.number} · {t.status}
-                      {t.slot ? ` · ${t.slot}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  placeholder="Select trailer…"
+                  options={assignableTrailers.map((t) => ({
+                    value: t.id,
+                    label: `${t.number} · ${t.status}${
+                      t.slot ? ` · ${t.slot}` : ''
+                    }`,
+                  }))}
+                  onChange={setAssignTrailerId}
+                />
+              </div>
               {!assignableTrailers.length ? (
                 <div className="form-error">
                   No on-site trailers available without a device.

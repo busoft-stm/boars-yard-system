@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { UiSelect } from './UiSelect'
 
 const DEFAULT_PAGE_SIZE = 10
 
@@ -105,21 +106,21 @@ export function Pagination({
             : `Showing ${rangeStart}–${rangeEnd} of ${total}`}
         </span>
         {total > 0 ? (
-          <label className="table-pagination-size">
+          <div className="table-pagination-size">
             <span>Rows per page</span>
-            <select
-              className="select pagination-size-select"
-              value={pageSize}
-              onChange={(e) => setPageSize(Number(e.target.value))}
+            <UiSelect
+              variant="compact"
+              className="pagination-size-select"
+              value={String(pageSize)}
+              searchable={false}
               aria-label="Rows per page"
-            >
-              {PAGE_SIZE_OPTIONS.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={PAGE_SIZE_OPTIONS.map((size) => ({
+                value: String(size),
+                label: String(size),
+              }))}
+              onChange={(v) => setPageSize(Number(v))}
+            />
+          </div>
         ) : null}
       </div>
 

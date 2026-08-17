@@ -15,6 +15,7 @@ import { useConfirmDialog } from '../components/ConfirmDialog'
 import { AssignSlotModal } from '../components/AssignSlotModal'
 import { useSnackbar } from '../components/Snackbar'
 import { useYard } from '../yard/YardContext'
+import { UiSelect } from '../components/UiSelect'
 
 export function YardMapPage() {
   const navigate = useNavigate()
@@ -206,8 +207,7 @@ export function YardMapPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Zones & parking slots</div>
-          <h1>Yards</h1>
+          <h1>Yard Map</h1>
           <p>
             Add parking zones and slots, park or move a trailer on the map,
             and see occupancy.
@@ -638,20 +638,18 @@ export function YardMapPage() {
               <div className="modal-body">
               {slotsError ? <div className="form-error">{slotsError}</div> : null}
               <div className="form-grid">
-                <label className="field">
+                <div className="field">
                   <span>Zone</span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={slotZoneId}
-                    onChange={(e) => setSlotZoneId(e.target.value)}
-                  >
-                    {activeZones.map((z) => (
-                      <option key={z.id} value={z.id}>
-                        {z.name} ({z.slotCount} slots)
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    searchable={false}
+                    options={activeZones.map((z) => ({
+                      value: z.id,
+                      label: `${z.name} (${z.slotCount} slots)`,
+                    }))}
+                    onChange={setSlotZoneId}
+                  />
+                </div>
                 <label className="field">
                   <span>Slots to add</span>
                   <input
@@ -691,6 +689,9 @@ export function YardMapPage() {
       {confirmDialog}
       <AssignSlotModal
         open={assignSlotOpen}
+        preferredSlot={
+          selectedSlot && !selectedSlot.trailerId ? selectedSlot.label : null
+        }
         onClose={() => setAssignSlotOpen(false)}
       />
     </div>

@@ -11,7 +11,7 @@ import { useYard } from '../yard/YardContext'
 import { useUsers } from '../users/UsersContext'
 import { type UserRole } from '../data/users'
 import type { Trailer } from '../data/trailers'
-import { deriveTelemetrySource } from '../data/trailers'
+import { latestTelemetrySource } from '../data/trailers'
 import { useSmartYard } from '../smart/SmartYardContext'
 import type { UnifiedSmartDevice } from '../data/smartEnterprise'
 import {
@@ -55,9 +55,14 @@ type IssueSeed = Pick<
 >
 
 function oemSourceNote(t: Trailer) {
-  const src = deriveTelemetrySource(t)
+  const src = latestTelemetrySource(t)
+  if (src === 'manual' && t.lastTelemetrySource === 'manual') return ' · Manual'
   if (src === 'thermo_king') return ' · TracKing'
   return ''
+}
+
+function hasCurrentManualReading(t: Trailer) {
+  return t.lastTelemetrySource === 'manual' && t.actual != null
 }
 
 function issuesForTrailer(
@@ -87,24 +92,26 @@ function issuesForTrailer(
         slaMin: 45,
         playbook: 'temperature',
       })
-    } else if (t.tempStatus === 'offline') {
-      issues.push({
-        id: `${t.id}:offline`,
-        trailerId: t.id,
-        reason: 'Telemetry stale / offline',
-        severity: 'offline',
-        slaMin: 45,
-        playbook: 'device_offline',
-      })
-    } else if (!t.telemetry && hasCap('lte')) {
-      issues.push({
-        id: `${t.id}:telemetry`,
-        trailerId: t.id,
-        reason: 'No carrier telemetry',
-        severity: 'offline',
-        slaMin: 60,
-        playbook: 'device_offline',
-      })
+    } else if (!hasCurrentManualReading(t)) {
+      if (t.tempStatus === 'offline') {
+        issues.push({
+          id: `${t.id}:offline`,
+          trailerId: t.id,
+          reason: 'Telemetry stale / offline',
+          severity: 'offline',
+          slaMin: 45,
+          playbook: 'device_offline',
+        })
+      } else if (!t.telemetry && hasCap('lte')) {
+        issues.push({
+          id: `${t.id}:telemetry`,
+          trailerId: t.id,
+          reason: 'No carrier telemetry',
+          severity: 'offline',
+          slaMin: 60,
+          playbook: 'device_offline',
+        })
+      }
     }
   }
 
@@ -236,13 +243,18 @@ function statusToStep(status: ExceptionStatus): PlaybookStep {
 }
 
 export function ExceptionsProvider({ children }: { children: ReactNode }) {
-  const { trailers, setTrailerOpsHold } = useYard()
+  const { trailers, setTrailerOpsHold, selectedYardId } = useYard()
   const { users } = useUsers()
   const { getDeviceForTrailer } = useSmartYard()
   const [overrides, setOverrides] = useState<Record<string, ExceptionOverride>>(
     {},
   )
   const [seededDemo, setSeededDemo] = useState(false)
+
+  useEffect(() => {
+    setOverrides({})
+    setSeededDemo(false)
+  }, [selectedYardId])
 
   const assignableUsers = useMemo(
     () =>

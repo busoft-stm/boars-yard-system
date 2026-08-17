@@ -38,7 +38,12 @@ import {
   type InfraAlert,
   type BleAnchor,
 } from '../data/smartEnterprise'
+import {
+  textMatchesYardTrailers,
+  yardTrailerNumberSet,
+} from '../data/seedConsistency'
 import { formatUsTime } from '../utils/usFormat'
+import { useYard } from '../yard/YardContext'
 
 function offsetGpsForInstall() {
   return {
@@ -127,6 +132,7 @@ type SmartYardContextValue = {
 const SmartYardContext = createContext<SmartYardContextValue | null>(null)
 
 export function SmartYardProvider({ children }: { children: ReactNode }) {
+  const { trailers } = useYard()
   const [devices, setDevices] = useState<UnifiedSmartDevice[]>(() =>
     structuredClone(seedUnifiedDevices),
   )
@@ -179,38 +185,76 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
   }, [])
   const [smartAlertsSeed] = useState(() => structuredClone(seedSmartAlerts))
 
+  const yardTrailerNumbers = useMemo(
+    () => yardTrailerNumberSet(trailers),
+    [trailers],
+  )
+
+  const visibleDevices = useMemo(
+    () =>
+      devices.filter((d) => {
+        if (!d.assignedTrailer) return true
+        return yardTrailerNumbers.has(d.assignedTrailer.trim().toUpperCase())
+      }),
+    [devices, yardTrailerNumbers],
+  )
+
+  const visibleInfraMovements = useMemo(
+    () =>
+      infraMovements.filter((m) => {
+        if (!m.trailerNumber) return true
+        return yardTrailerNumbers.has(m.trailerNumber.trim().toUpperCase())
+      }),
+    [infraMovements, yardTrailerNumbers],
+  )
+
+  const aiRecommendations = useMemo(
+    () =>
+      seedAiRecommendations.filter(
+        (rec) =>
+          textMatchesYardTrailers(rec.title, yardTrailerNumbers) &&
+          textMatchesYardTrailers(rec.body, yardTrailerNumbers),
+      ),
+    [yardTrailerNumbers],
+  )
+
   const smartAlerts = useMemo(
-    () => filterSmartAlertsByCapabilities(smartAlertsSeed, devices),
-    [smartAlertsSeed, devices],
+    () =>
+      filterSmartAlertsByCapabilities(smartAlertsSeed, visibleDevices).filter(
+        (alert) =>
+          !alert.trailerNumber ||
+          yardTrailerNumbers.has(alert.trailerNumber.trim().toUpperCase()),
+      ),
+    [smartAlertsSeed, visibleDevices, yardTrailerNumbers],
   )
 
   const kpis = useMemo(
-    () => computeSmartKpis(devices, infra),
-    [devices, infra],
+    () => computeSmartKpis(visibleDevices, infra),
+    [visibleDevices, infra],
   )
 
   const infraOpsKpis = useMemo(
-    () => computeInfraOpsKpis(infra, infraMovements),
-    [infra, infraMovements],
+    () => computeInfraOpsKpis(infra, visibleInfraMovements),
+    [infra, visibleInfraMovements],
   )
 
   const getDeviceForTrailer = useCallback(
     (trailerNumber: string) =>
-      devices.find((d) => d.assignedTrailer === trailerNumber),
-    [devices],
+      visibleDevices.find((d) => d.assignedTrailer === trailerNumber),
+    [visibleDevices],
   )
 
   const getDevicesForTrailer = useCallback(
     (trailerNumber: string) =>
-      devices
+      visibleDevices
         .filter((d) => d.assignedTrailer === trailerNumber)
         .sort((a, b) => a.id.localeCompare(b.id)),
-    [devices],
+    [visibleDevices],
   )
 
   const getDeviceById = useCallback(
-    (id: string) => devices.find((d) => d.id === id),
-    [devices],
+    (id: string) => visibleDevices.find((d) => d.id === id),
+    [visibleDevices],
   )
 
   const getInfraById = useCallback(
@@ -693,17 +737,17 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
   )
 
   const value: SmartYardContextValue = {
-    devices,
+    devices: visibleDevices,
     deviceHistory,
     infra,
     bleAnchors,
-    infraMovements,
+    infraMovements: visibleInfraMovements,
     infraAlerts,
     infraOpsKpis,
     oemIntegrations,
     syncOemIntegration,
     smartAlerts,
-    aiRecommendations: seedAiRecommendations,
+    aiRecommendations,
     kpis,
     getDeviceForTrailer,
     getDevicesForTrailer,

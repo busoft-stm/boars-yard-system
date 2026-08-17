@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { isOnSite, useYard } from '../yard/YardContext'
 import { ModalCloseBtn } from './ActionIcons'
 import { useSnackbar } from './Snackbar'
+import { UiSelect } from './UiSelect'
 
 type Props = {
   open: boolean
@@ -57,7 +58,7 @@ export function AssignSlotModal({
   )
 
   const slotOptions = useMemo(() => {
-    const openSlots = availableParkingSlots.slice(0, 120)
+    const openSlots = availableParkingSlots.slice()
     const extras: typeof openSlots = []
     if (selected?.slot && !openSlots.some((s) => s.label === selected.slot)) {
       extras.push({
@@ -68,8 +69,12 @@ export function AssignSlotModal({
         trailerId: selected.id,
       })
     }
-    return [...extras, ...openSlots]
-  }, [availableParkingSlots, selected])
+    const preferred = preferredSlot
+      ? openSlots.filter((s) => s.label === preferredSlot)
+      : []
+    const rest = openSlots.filter((s) => s.label !== preferredSlot)
+    return [...extras, ...preferred, ...rest]
+  }, [availableParkingSlots, selected, preferredSlot])
 
   useEffect(() => {
     if (!open) return
@@ -88,13 +93,13 @@ export function AssignSlotModal({
     setBusy(false)
 
     const preselected = trailers.find((t) => t.id === nextTrailerId)
-    if (preselected?.slot) {
-      setSlot(preselected.slot)
-    } else if (
+    if (
       preferredSlot &&
       availableParkingSlots.some((s) => s.label === preferredSlot)
     ) {
       setSlot(preferredSlot)
+    } else if (preselected?.slot) {
+      setSlot(preselected.slot)
     } else {
       setSlot('')
     }
@@ -114,7 +119,20 @@ export function AssignSlotModal({
   function handleTrailerChange(nextId: string) {
     setTrailerId(nextId)
     const t = assignableTrailers.find((x) => x.id === nextId)
-    setSlot(t?.slot ?? '')
+    if (
+      preferredSlot &&
+      availableParkingSlots.some((s) => s.label === preferredSlot)
+    ) {
+      setSlot(preferredSlot)
+    } else if (t?.slot) {
+      setSlot(t.slot)
+    } else {
+      setSlot((current) =>
+        current && availableParkingSlots.some((s) => s.label === current)
+          ? current
+          : '',
+      )
+    }
     setError('')
   }
 
@@ -182,42 +200,36 @@ export function AssignSlotModal({
             </p>
 
             <div className="form-grid">
-              <label className="field" style={{ gridColumn: '1 / -1' }}>
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <span>Trailer</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={trailerId}
-                  onChange={(e) => handleTrailerChange(e.target.value)}
+                  placeholder="Select trailer…"
                   disabled={!!initialTrailerId}
-                  autoFocus={!initialTrailerId}
-                >
-                  <option value="">Select trailer…</option>
-                  {assignableTrailers.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.number} · {t.status}
-                      {t.slot ? ` · current ${t.slot}` : ' · no slot'}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={assignableTrailers.map((t) => ({
+                    value: t.id,
+                    label: `${t.number} · ${t.status}${
+                      t.slot ? ` · current ${t.slot}` : ' · no slot'
+                    }`,
+                  }))}
+                  onChange={handleTrailerChange}
+                />
+              </div>
 
-              <label className="field" style={{ gridColumn: '1 / -1' }}>
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <span>Parking slot</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={slot}
-                  onChange={(e) => setSlot(e.target.value)}
-                  autoFocus={!!initialTrailerId}
-                >
-                  <option value="">Select slot…</option>
-                  {slotOptions.map((s) => (
-                    <option key={s.id} value={s.label}>
-                      {s.label} · Zone {s.zone}
-                      {s.trailerId === selected?.id ? ' (current)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  placeholder="Select slot…"
+                  options={slotOptions.map((s) => ({
+                    value: s.label,
+                    label: `${s.label} · Zone ${s.zone}${
+                      s.trailerId === selected?.id ? ' (current)' : ''
+                    }`,
+                  }))}
+                  onChange={setSlot}
+                />
+              </div>
             </div>
 
             {selected ? (
@@ -251,7 +263,7 @@ export function AssignSlotModal({
             ) : null}
             {!slotOptions.length ? (
               <div className="empty">
-                No empty parking slots available. Add slots in Yards.
+                No empty parking slots available. Add slots in Yard Map.
               </div>
             ) : null}
           </div>

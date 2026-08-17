@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSmartYard } from '../smart/SmartYardContext'
 import { useYard } from '../yard/YardContext'
-import { isOnSite, SITE } from '../data/trailers'
+import { isOnSite } from '../data/trailers'
 import {
   ColumnFilterHeader,
   PlainHeader,
@@ -15,7 +15,7 @@ import { useSnackbar } from '../components/Snackbar'
 
 export function AnalyticsPage() {
   const navigate = useNavigate()
-  const { trailers, metrics, gateEvents } = useYard()
+  const { trailers, metrics, gateEvents, selectedYard } = useYard()
   const { devices, kpis } = useSmartYard()
   const { success, info } = useSnackbar()
   const [carrierFilter, setCarrierFilter] = useState('all')
@@ -181,7 +181,6 @@ export function AnalyticsPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Reports & analytics</div>
           <h1>Analytics</h1>
           <p>
             Site performance for yard utilization, temperature compliance,
@@ -194,7 +193,7 @@ export function AnalyticsPage() {
               type="button"
               className="btn btn-ghost"
               onClick={() =>
-                info(`CSV export queued for ${rangeLabel} · ${SITE.code}.`)
+                info(`CSV export queued for ${rangeLabel} · ${selectedYard.code}.`)
               }
             >
               Export CSV
@@ -203,7 +202,7 @@ export function AnalyticsPage() {
               type="button"
               className="btn btn-primary"
               onClick={() =>
-                success(`PDF report drafted for ${rangeLabel} · ${SITE.code}.`)
+                success(`PDF report drafted for ${rangeLabel} · ${selectedYard.code}.`)
               }
             >
               Export PDF
@@ -214,7 +213,7 @@ export function AnalyticsPage() {
 
       <div className="analytics-hero">
         <div className="analytics-hero-copy">
-          <div className="eyebrow">{SITE.name}</div>
+          <div className="eyebrow">{selectedYard.name}</div>
           <h2>{rangeLabel} cold-chain &amp; yard pulse</h2>
           <p>
             {onSite.length} trailers on site · {metrics.occupancy}% yard fill ·{' '}
@@ -243,7 +242,7 @@ export function AnalyticsPage() {
               className="chip"
               onClick={() => navigate('/yards')}
             >
-              Yards
+              Yard Map
             </button>
           </div>
         </div>
@@ -280,7 +279,7 @@ export function AnalyticsPage() {
           <div className="stat-label">Yard utilization</div>
           <div className="stat-value">{metrics.occupancy}%</div>
           <div className="stat-note">
-            {metrics.parked}/{metrics.capacity} slots · {SITE.code}
+            {metrics.parked}/{metrics.capacity} slots · {selectedYard.code}
           </div>
         </div>
         <div className="stat">

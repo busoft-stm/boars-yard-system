@@ -89,7 +89,6 @@ export function MovementsPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Yard event log</div>
           <h1>Movements</h1>
           <p>
             Review gate, slot, and hold events for each trailer — the

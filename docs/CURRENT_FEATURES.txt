@@ -17,14 +17,38 @@ AUTH & USERS
   QA, Gate Clerk
 - Executive / read-only is not offered when creating users (seeded
   account may still exist)
-- Users (admin): add, edit, disable/enable, change password
-  (email and role are fixed after create; site is not shown)
+- Users (admin): add, edit, disable/enable, change password, assign one
+  or more yards (email and role are fixed after create)
+- Sites (admin): view, edit, enable/disable Smart Yard sites. No Add
+  Site — new sites are added and configured through the backend.
+  Disabled sites are hidden from the Select Yard dropdown. Timezone is
+  a U.S. list (ET, CT, MT, Arizona, PT, Alaska, Hawaii)
+- Assigned yards are the only sites a non-admin can access after login.
+  Platform Admin can still switch all enabled yards
+
+
+YARDS (MULTI-SITE)
+------------------
+- Header Select Yard replaces global trailer search (search remains on
+  Trailers and other tables)
+- Admin can switch Groveport (BHD) and Sarasota (SRQ). Other roles use
+  the yards assigned in Users; the header switcher unlocks when they
+  have more than one yard
+- Selected yard persists across pages and refresh
+- Switching shows a loading overlay and reloads that yard only
+- Dashboard KPIs, trailers, gates, slot map, cold chain, exceptions,
+  notifications, and occupancy are scoped to the selected yard
+- Trailer register is the source of truth: movements, gates, exceptions,
+  smart alerts, and assigned devices use the same trailer id + number
+- Users, Integrations, and Trailer Devices inventory stay global;
+  unassigned devices are visible at both yards; assigned devices follow
+  the selected-yard register
 
 
 NAV (MVP PAGES)
 ---------------
-- Dashboard, Users (admin), Yards, Trailers, Trailer Devices, Gates,
-  Movements, Cold Chain, Exceptions, Integrations (admin)
+- Dashboard, Users (admin), Sites (admin), Yard Map, Trailers, Trailer
+  Devices, Gates, Movements, Cold Chain, Exceptions, Integrations (admin)
 - Later-phase pages stay in the app by URL only: Docks,
   Infrastructure, Analytics, Reports, Insights, Architecture, Mobile
 
@@ -32,15 +56,22 @@ NAV (MVP PAGES)
 TRAILERS
 --------
 - Fleet register (on site and off site)
-- Register / edit: Smart Yard assigns trailer number (read-only). Ownership,
-  carrier, type (Dry / Reefer), length, product, seal, reefer brand
+- Register / edit: Smart Yard assigns trailer number (read-only BH- prefix).
+  Ownership (BH-owned vs carrier), carrier name, type (Dry / Reefer), length,
+  product, seal, reefer brand. Carrier units are not numbered with CRL / FTL /
+  PAX / NX / CX prefixes
 - Thermo King unit ID
 - Default setpoint range (slider + Chilled / Frozen / Cool presets)
-- Telemetry source: TracKing / manual
+- Telemetry source: TracKing / Manual
 - Connected to TracKing
+- Manual reading: authorized users (admin, site lead, yard ops, QA, gate)
+  log temperature and optional fuel with date/time. Entry is tied to the
+  trailer and user, source Manual. Becomes the latest reading on Trailer
+  and Cold Chain. Sync TracKing resumes the live OEM feed
 - Sync from OTM (simulated identity refresh)
 - Check-in, assign slot, update yard status
-- Trailer detail: temp vs range, OEM feed, mapped device
+- Trailer detail: temp vs range, OEM feed, mapped device, telemetry history
+  (including Manual rows)
 
 
 TRAILER DEVICES
@@ -49,8 +80,8 @@ TRAILER DEVICES
 - Assign / unassign at gate or from Devices
 
 
-YARDS
------
+YARD MAP
+--------
 - Zone / slot map (occupancy + temperature tone)
 - Add zones and parking slots
 - Assign / move trailer on a slot
@@ -81,6 +112,7 @@ COLD CHAIN
 - Status: In range / Warming / Excursion / No signal
 - KPIs and filters
 - Sync TracKing (demo)
+- Mark Reading (same Manual walk-up as Trailers) when TracKing is down
 
 
 INTEGRATIONS
@@ -94,7 +126,9 @@ INTEGRATIONS
 EXCEPTIONS
 ----------
 - Auto issues: excursion, warming, reefer alarm (TracKing), low fuel,
-  stale feed
+  stale feed. Manual readings are evaluated for excursion / warming / low
+  fuel; they suppress stale-feed and missing-telemetry when they are the
+  current source
 - Playbook: assign, inspect, resolve (with SLA)
 - QA hold
 
@@ -109,7 +143,7 @@ DASHBOARD
 - Exception ownership: unassigned, overdue / missed response, assigned
 - Needs attention: excursion, warming, no signal, alarm, hold, low fuel
 - Gate activity
-- Jumps: Yards, Cold Chain, Exceptions, Gates
+- Jumps: Yard Map, Cold Chain, Exceptions, Gates
 - No Priority walk KPI — QA assignment on Exceptions is the work queue
 - Dock / geofence / device-coverage KPIs removed from the demo home
 

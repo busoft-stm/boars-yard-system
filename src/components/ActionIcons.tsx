@@ -58,6 +58,10 @@ export function IconStatus() {
   return <MaterialIcon name="swap_horiz" size={18} />
 }
 
+export function IconTelemetry() {
+  return <MaterialIcon name="thermostat" size={18} />
+}
+
 export function IconAssignSlot() {
   return <MaterialIcon name="location_on" size={18} />
 }

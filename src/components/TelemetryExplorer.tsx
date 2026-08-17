@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { TempPoint, Trailer } from '../data/trailers'
+import type { TempPoint, TelemetrySource, Trailer } from '../data/trailers'
+import { TELEMETRY_SOURCE_META } from '../data/trailers'
 import { formatTemp } from './Badges'
 
 export type TelemetrySample = {
@@ -8,6 +9,9 @@ export type TelemetrySample = {
   label: string
   actual: number
   setpoint: number | null
+  source?: TelemetrySource
+  userName?: string
+  fuelPct?: number | null
 }
 
 type RangeKey = 'week' | 'month' | 'year' | 'custom'
@@ -73,6 +77,66 @@ function toInputDate(d: Date) {
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
+}
+
+function rangeBounds(
+  range: RangeKey,
+  customFrom: Date,
+  customTo: Date,
+  now: Date,
+): { start: number; end: number } {
+  if (range === 'week') {
+    return {
+      start: now.getTime() - 7 * 24 * 60 * 60 * 1000,
+      end: now.getTime(),
+    }
+  }
+  if (range === 'month') {
+    return {
+      start: now.getTime() - 30 * 24 * 60 * 60 * 1000,
+      end: now.getTime(),
+    }
+  }
+  if (range === 'year') {
+    return {
+      start: now.getTime() - 365 * 24 * 60 * 60 * 1000,
+      end: now.getTime(),
+    }
+  }
+  const start = startOfDay(customFrom).getTime()
+  const end = new Date(customTo)
+  end.setHours(23, 59, 59, 999)
+  return { start, end: end.getTime() }
+}
+
+function recordedManualSamples(
+  trailer: Trailer,
+  range: RangeKey,
+  customFrom: Date,
+  customTo: Date,
+  now: Date,
+): TelemetrySample[] {
+  const { start, end } = rangeBounds(range, customFrom, customTo, now)
+  return trailer.history
+    .filter(
+      (p): p is TempPoint & { atMs: number } =>
+        p.source === 'manual' && p.atMs != null,
+    )
+    .filter((p) => p.atMs >= start && p.atMs <= end + 60_000)
+    .map((p) => {
+      const at = new Date(p.atMs)
+      return {
+        id: `manual-${trailer.id}-${p.atMs}-${p.userId ?? ''}`,
+        at,
+        label: formatLabel(at, range),
+        actual: p.actual,
+        setpoint: trailer.setpoint,
+        source: 'manual' as const,
+        userName: p.userName,
+        fuelPct: p.fuelPct ?? null,
+      }
+    })
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
 }
 
 function buildSeries(opts: {
@@ -366,6 +430,10 @@ function TelemetryChart({
           {hover.s.setpoint != null ? (
             <span>Setpoint {hover.s.setpoint}°F</span>
           ) : null}
+          {hover.s.source ? (
+            <span>{TELEMETRY_SOURCE_META[hover.s.source]}</span>
+          ) : null}
+          {hover.s.userName ? <span>By {hover.s.userName}</span> : null}
           {hoverDelta != null ? (
             <span>
               Δ {hoverDelta > 0 ? '+' : ''}
@@ -385,7 +453,10 @@ export function TelemetryExplorer({
   trailer: Trailer
   accent: string
 }) {
-  const today = useMemo(() => new Date('2026-07-14T14:14:00'), [])
+  const today = useMemo(
+    () => new Date(),
+    [trailer.history, trailer.lastTelemetryAtMs, trailer.actual],
+  )
   const defaultFrom = useMemo(() => {
     const d = new Date(today)
     d.setDate(d.getDate() - 7)
@@ -398,19 +469,34 @@ export function TelemetryExplorer({
   const [customFrom, setCustomFrom] = useState(defaultFrom)
   const [customTo, setCustomTo] = useState(defaultTo)
 
-  const samples = useMemo(
+  const manuals = useMemo(
     () =>
-      buildSeries({
-        trailerId: trailer.id,
-        setpoint: trailer.setpoint,
-        actual: trailer.actual,
-        seedHistory: trailer.history,
+      recordedManualSamples(
+        trailer,
         range,
-        customFrom: new Date(`${customFrom}T00:00:00`),
-        customTo: new Date(`${customTo}T23:59:59`),
-        now: today,
-      }),
+        new Date(`${customFrom}T00:00:00`),
+        new Date(`${customTo}T23:59:59`),
+        today,
+      ),
+    [trailer, range, customFrom, customTo, today],
+  )
+
+  const synthetic = useMemo(
+    () =>
+      trailer.telemetry
+        ? buildSeries({
+            trailerId: trailer.id,
+            setpoint: trailer.setpoint,
+            actual: trailer.actual,
+            seedHistory: trailer.history,
+            range,
+            customFrom: new Date(`${customFrom}T00:00:00`),
+            customTo: new Date(`${customTo}T23:59:59`),
+            now: today,
+          })
+        : [],
     [
+      trailer.telemetry,
       trailer.id,
       trailer.setpoint,
       trailer.actual,
@@ -422,10 +508,17 @@ export function TelemetryExplorer({
     ],
   )
 
-  const min = Math.min(...samples.map((s) => s.actual))
-  const max = Math.max(...samples.map((s) => s.actual))
-  const avg =
-    samples.reduce((sum, s) => sum + s.actual, 0) / Math.max(1, samples.length)
+  const chartSamples = trailer.telemetry ? synthetic : manuals
+  const tableSamples = trailer.telemetry
+    ? [...synthetic, ...manuals].sort((a, b) => a.at.getTime() - b.at.getTime())
+    : manuals
+  const samples = view === 'table' ? tableSamples : chartSamples
+
+  const min = samples.length ? Math.min(...samples.map((s) => s.actual)) : 0
+  const max = samples.length ? Math.max(...samples.map((s) => s.actual)) : 0
+  const avg = samples.length
+    ? samples.reduce((sum, s) => sum + s.actual, 0) / samples.length
+    : 0
 
   return (
     <div className="telemetry-explorer">
@@ -526,19 +619,26 @@ export function TelemetryExplorer({
       </div>
 
       {view === 'chart' ? (
-        <div className="telemetry-chart-wrap">
-          <TelemetryChart samples={samples} accent={accent} />
-          <div className="telemetry-legend">
-            <span>
-              <i style={{ background: accent }} /> Actual
-            </span>
-            {trailer.setpoint != null ? (
+        samples.length ? (
+          <div className="telemetry-chart-wrap">
+            <TelemetryChart samples={samples} accent={accent} />
+            <div className="telemetry-legend">
               <span>
-                <i className="setpoint" /> Setpoint
+                <i style={{ background: accent }} /> Actual
               </span>
-            ) : null}
+              {trailer.setpoint != null ? (
+                <span>
+                  <i className="setpoint" /> Setpoint
+                </span>
+              ) : null}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="empty" style={{ textAlign: 'left' }}>
+            No readings in this range. Record a walk-up temperature to start
+            history.
+          </div>
+        )
       ) : (
         <div className="table-wrap telemetry-table-wrap">
           <table>
@@ -548,11 +648,15 @@ export function TelemetryExplorer({
                 <th>Actual</th>
                 <th>Setpoint</th>
                 <th>Δ</th>
+                <th>Fuel</th>
+                <th>Source</th>
+                <th>Recorded by</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {[...samples].reverse().map((s) => {
+              {samples.length ? (
+                [...samples].reverse().map((s) => {
                 const delta =
                   s.setpoint == null
                     ? null
@@ -577,6 +681,17 @@ export function TelemetryExplorer({
                         ? '—'
                         : `${delta > 0 ? '+' : ''}${delta.toFixed(1)}°F`}
                     </td>
+                    <td className="mono">
+                      {s.fuelPct == null ? '—' : `${s.fuelPct}%`}
+                    </td>
+                    <td>
+                      {s.source
+                        ? TELEMETRY_SOURCE_META[s.source]
+                        : trailer.telemetry
+                          ? 'TracKing'
+                          : '—'}
+                    </td>
+                    <td>{s.userName ?? '—'}</td>
                     <td>
                       <span className={`badge ${tone}`}>
                         {tone === 'critical'
@@ -588,7 +703,14 @@ export function TelemetryExplorer({
                     </td>
                   </tr>
                 )
-              })}
+              })
+              ) : (
+                <tr>
+                  <td colSpan={8} className="empty">
+                    No readings in this range.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

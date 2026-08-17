@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  SITE,
   MVP_TELEMETRY_SOURCES,
   TELEMETRY_SOURCE_META,
-  deriveTelemetrySource,
+  latestTelemetrySource,
   formatDefaultSetpointRange,
   isThermoKingConnected,
   trailerLocationLabel,
@@ -14,6 +13,8 @@ import { formatDwellShort } from '../utils/usFormat'
 import { OwnBadge, StatusBadge, formatTemp } from '../components/Badges'
 import { MaterialIcon } from '../components/MaterialIcon'
 import { TelemetrySourceBadge } from '../components/OemBadges'
+import { ActionIconBtn, IconTelemetry } from '../components/ActionIcons'
+import { ManualTelemetryModal } from '../components/ManualTelemetryModal'
 import {
   ColumnFilterHeader,
   PlainHeader,
@@ -25,6 +26,8 @@ import { Pagination, usePagination } from '../components/Pagination'
 import { useSnackbar } from '../components/Snackbar'
 import { useSmartYard } from '../smart/SmartYardContext'
 import { useYard } from '../yard/YardContext'
+import { useAuth } from '../auth/AuthContext'
+import { canRecordManualTelemetry } from '../data/users'
 
 const TEMP_LABELS: Record<string, string> = {
   critical: 'Excursion',
@@ -42,7 +45,9 @@ function oemAlarmHint(t: { reeferAlarm: boolean; tempStatus: TempStatus }) {
 
 export function TemperaturePage() {
   const navigate = useNavigate()
-  const { trailers, metrics: c, syncOemTelemetry } = useYard()
+  const { trailers, metrics: c, syncOemTelemetry, selectedYard } = useYard()
+  const { user } = useAuth()
+  const canLogReading = user ? canRecordManualTelemetry(user.role) : false
   const { syncOemIntegration, oemIntegrations } = useSmartYard()
   const { success, info, error: showError } = useSnackbar()
   const [trailerFilter, setTrailerFilter] = useState('all')
@@ -52,6 +57,8 @@ export function TemperaturePage() {
   const [fuelFilter, setFuelFilter] = useState('all')
   const [updatedFilter, setUpdatedFilter] = useState('all')
   const [tkSyncing, setTkSyncing] = useState(false)
+  const [readingOpen, setReadingOpen] = useState(false)
+  const [readingTrailerId, setReadingTrailerId] = useState<string | null>(null)
 
   const tkIntegration = oemIntegrations.find((i) => i.id === 'oem-tk')
 
@@ -146,7 +153,7 @@ export function TemperaturePage() {
         if (statusFilter !== 'all' && t.tempStatus !== statusFilter) return false
         if (
           sourceFilter !== 'all' &&
-          deriveTelemetrySource(t) !== sourceFilter
+          latestTelemetrySource(t) !== sourceFilter
         ) {
           return false
         }
@@ -225,7 +232,6 @@ export function TemperaturePage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Actual vs setpoint</div>
           <h1>Cold Chain Monitoring</h1>
           <p>
             Compare actual temperature to the setpoint range. Watch fuel,
@@ -255,7 +261,7 @@ export function TemperaturePage() {
           </Link>
           <div className="meta-chip">
             <span className="meta-dot" />
-            TracKing · {tkIntegration?.lastSync ?? '—'} · {SITE.asOf}
+            TracKing · {tkIntegration?.lastSync ?? '—'} · {selectedYard.asOf}
           </div>
         </div>
       </div>
@@ -402,11 +408,16 @@ export function TemperaturePage() {
                   searchPlaceholder="Search update…"
                 />
               </th>
+              {canLogReading ? (
+                <th>
+                  <PlainHeader>Actions</PlainHeader>
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {pagination.paginatedItems.map((t) => {
-              const source = deriveTelemetrySource(t)
+              const source = latestTelemetrySource(t)
               const alarmHint = oemAlarmHint(t)
               return (
                 <tr key={t.id} onClick={() => navigate(`/trailer/${t.id}`)}>
@@ -424,6 +435,11 @@ export function TemperaturePage() {
                     {t.oemLastSync && source === 'thermo_king' ? (
                       <div className="trailer-meta" style={{ marginTop: 4 }}>
                         OEM {t.oemLastSync}
+                      </div>
+                    ) : null}
+                    {source === 'manual' && t.lastTelemetrySource === 'manual' ? (
+                      <div className="trailer-meta" style={{ marginTop: 4 }}>
+                        Walk-up reading
                       </div>
                     ) : null}
                   </td>
@@ -450,12 +466,27 @@ export function TemperaturePage() {
                   </td>
                   <td className="mono">{formatDwellShort(t.dwellHours)}</td>
                   <td className="trailer-meta">{t.lastUpdate}</td>
+                  {canLogReading ? (
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <div className="action-icon-row">
+                        <ActionIconBtn
+                          label="Mark Reading"
+                          onClick={() => {
+                            setReadingTrailerId(t.id)
+                            setReadingOpen(true)
+                          }}
+                        >
+                          <IconTelemetry />
+                        </ActionIconBtn>
+                      </div>
+                    </td>
+                  ) : null}
                 </tr>
               )
             })}
             {!rows.length ? (
               <tr>
-                <td colSpan={8} className="empty">
+                <td colSpan={canLogReading ? 9 : 8} className="empty">
                   No trailers match the column filters.
                 </td>
               </tr>
@@ -481,6 +512,15 @@ export function TemperaturePage() {
           ])}
         />
       </div>
+      <ManualTelemetryModal
+        key={readingTrailerId ?? 'reading'}
+        open={readingOpen}
+        trailerId={readingTrailerId}
+        onClose={() => {
+          setReadingOpen(false)
+          setReadingTrailerId(null)
+        }}
+      />
     </div>
   )
 }

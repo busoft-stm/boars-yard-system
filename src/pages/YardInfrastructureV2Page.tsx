@@ -27,6 +27,7 @@ import { MaterialIcon } from '../components/MaterialIcon'
 import { useSnackbar } from '../components/Snackbar'
 import { MapboxInfraMap } from '../components/MapboxInfraMap'
 import { MapboxLocationPicker } from '../components/MapboxLocationPicker'
+import { UiSelect } from '../components/UiSelect'
 
 const INFRA_KINDS = Object.keys(INFRA_KIND_META) as InfraKind[]
 const INFRA_STATUSES = Object.keys(INFRA_OPS_STATUS_META) as InfraOpsStatus[]
@@ -395,7 +396,6 @@ export function YardInfrastructureV2Page() {
     <div className="page-enter infra-v2">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Automation layer · Operations Center</div>
           <h1>Yard Infrastructure V2</h1>
           <p>
             Yard Infrastructure acts as the automation layer of the Smart Yard
@@ -457,94 +457,107 @@ export function YardInfrastructureV2Page() {
             onChange={(e) => setQ(e.target.value)}
             style={{ minWidth: '14rem', flex: '1 1 14rem' }}
           />
-          <label className="field" style={{ margin: 0, minWidth: '9rem' }}>
+          <div className="field" style={{ margin: 0, minWidth: '9rem' }}>
             <span className="sr-only">Device type</span>
-            <select
-              className="select select-compact"
+            <UiSelect
+              variant="compact"
               value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value)}
-            >
-              <option value="all">All types</option>
-              {kindOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field" style={{ margin: 0, minWidth: '7rem' }}>
+              searchable={false}
+              aria-label="Device type"
+              options={[
+                { value: 'all', label: 'All types' },
+                ...kindOptions.map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                })),
+              ]}
+              onChange={setKindFilter}
+            />
+          </div>
+          <div className="field" style={{ margin: 0, minWidth: '7rem' }}>
             <span className="sr-only">Zone</span>
-            <select
-              className="select select-compact"
+            <UiSelect
+              variant="compact"
               value={zoneFilter}
-              onChange={(e) => setZoneFilter(e.target.value)}
-            >
-              <option value="all">All zones</option>
-              {zoneOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field" style={{ margin: 0, minWidth: '8rem' }}>
+              searchable={false}
+              aria-label="Zone"
+              options={[
+                { value: 'all', label: 'All zones' },
+                ...zoneOptions.map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                })),
+              ]}
+              onChange={setZoneFilter}
+            />
+          </div>
+          <div className="field" style={{ margin: 0, minWidth: '8rem' }}>
             <span className="sr-only">Status</span>
-            <select
-              className="select select-compact"
+            <UiSelect
+              variant="compact"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">All statuses</option>
-              {statusOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field" style={{ margin: 0, minWidth: '8rem' }}>
+              searchable={false}
+              aria-label="Status"
+              options={[
+                { value: 'all', label: 'All statuses' },
+                ...statusOptions.map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                })),
+              ]}
+              onChange={setStatusFilter}
+            />
+          </div>
+          <div className="field" style={{ margin: 0, minWidth: '8rem' }}>
             <span className="sr-only">Connectivity</span>
-            <select
-              className="select select-compact"
+            <UiSelect
+              variant="compact"
               value={connFilter}
-              onChange={(e) => setConnFilter(e.target.value)}
-            >
-              <option value="all">All connectivity</option>
-              {connOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field" style={{ margin: 0, minWidth: '8rem' }}>
+              searchable={false}
+              aria-label="Connectivity"
+              options={[
+                { value: 'all', label: 'All connectivity' },
+                ...connOptions.map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                })),
+              ]}
+              onChange={setConnFilter}
+            />
+          </div>
+          <div className="field" style={{ margin: 0, minWidth: '8rem' }}>
             <span className="sr-only">Health</span>
-            <select
-              className="select select-compact"
+            <UiSelect
+              variant="compact"
               value={healthFilter}
-              onChange={(e) => setHealthFilter(e.target.value)}
-            >
-              <option value="all">All health</option>
-              <option value="ok">Healthy ≥80</option>
-              <option value="warn">Watch 55–79</option>
-              <option value="critical">Critical &lt;55</option>
-            </select>
-          </label>
-          <label className="field" style={{ margin: 0, minWidth: '11rem' }}>
+              searchable={false}
+              aria-label="Health"
+              options={[
+                { value: 'all', label: 'All health' },
+                { value: 'ok', label: 'Healthy ≥80' },
+                { value: 'warn', label: 'Watch 55–79' },
+                { value: 'critical', label: 'Critical <55' },
+              ]}
+              onChange={setHealthFilter}
+            />
+          </div>
+          <div className="field" style={{ margin: 0, minWidth: '11rem' }}>
             <span className="sr-only">Event type</span>
-            <select
-              className="select select-compact"
+            <UiSelect
+              variant="compact"
               value={eventTypeFilter}
-              onChange={(e) => setEventTypeFilter(e.target.value)}
-            >
-              <option value="all">All auto events</option>
-              {eventOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              searchable={false}
+              aria-label="Event type"
+              options={[
+                { value: 'all', label: 'All auto events' },
+                ...eventOptions.map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                })),
+              ]}
+              onChange={setEventTypeFilter}
+            />
+          </div>
         </div>
       </div>
 
@@ -1314,38 +1327,30 @@ export function YardInfrastructureV2Page() {
                       autoFocus
                     />
                   </label>
-                  <label className="field">
+                  <div className="field">
                     <span>Kind *</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={instKind}
-                      onChange={(e) =>
-                        setInstKind(e.target.value as InfraKind)
-                      }
-                      required
-                    >
-                      {INFRA_KINDS.map((knd) => (
-                        <option key={knd} value={knd}>
-                          {INFRA_KIND_META[knd]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field">
+                      searchable={false}
+                      options={INFRA_KINDS.map((knd) => ({
+                        value: knd,
+                        label: INFRA_KIND_META[knd],
+                      }))}
+                      onChange={(v) => setInstKind(v as InfraKind)}
+                    />
+                  </div>
+                  <div className="field">
                     <span>Zone *</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={instZone}
-                      onChange={(e) => setInstZone(e.target.value)}
-                      required
-                    >
-                      {ZONE_OPTIONS.map((z) => (
-                        <option key={z} value={z}>
-                          {z}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      searchable={false}
+                      options={ZONE_OPTIONS.map((z) => ({
+                        value: z,
+                        label: z,
+                      }))}
+                      onChange={setInstZone}
+                    />
+                  </div>
                   <label className="field" style={{ gridColumn: '1 / -1' }}>
                     <span>Location *</span>
                     <input
@@ -1399,23 +1404,18 @@ export function YardInfrastructureV2Page() {
                       {Number(instLng).toFixed(5)}
                     </span>
                   </div>
-                  <label className="field">
+                  <div className="field">
                     <span>Status *</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={instStatus}
-                      onChange={(e) =>
-                        setInstStatus(e.target.value as InfraOpsStatus)
-                      }
-                      required
-                    >
-                      {INFRA_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {INFRA_OPS_STATUS_META[s]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      searchable={false}
+                      options={INFRA_STATUSES.map((s) => ({
+                        value: s,
+                        label: INFRA_OPS_STATUS_META[s],
+                      }))}
+                      onChange={(v) => setInstStatus(v as InfraOpsStatus)}
+                    />
+                  </div>
                   <label className="field">
                     <span>Coverage / range</span>
                     <input

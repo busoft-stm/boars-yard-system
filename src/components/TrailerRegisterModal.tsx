@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   MVP_TRAILER_STATUSES,
   REEFER_BRAND_META,
-  SITE,
   TRAILER_LENGTH_PRESETS,
   TRAILER_TYPE_META,
   lengthToPreset,
@@ -26,6 +25,7 @@ import {
 import { ModalCloseBtn } from './ActionIcons'
 import { SetpointRangeSlider } from './SetpointRangeSlider'
 import { useSnackbar } from './Snackbar'
+import { UiSelect } from './UiSelect'
 import { useYard } from '../yard/YardContext'
 import { useSmartYard } from '../smart/SmartYardContext'
 import {
@@ -70,6 +70,7 @@ export function TrailerRegisterModal({
     addTrailer,
     updateTrailer,
     setTrailerStatus,
+    selectedYard,
   } = useYard()
   const {
     devices: smartDevices,
@@ -99,7 +100,7 @@ export function TrailerRegisterModal({
   const [oemUnitId, setOemUnitId] = useState('')
   const [defaultSetpointMin, setDefaultSetpointMin] = useState('32')
   const [defaultSetpointMax, setDefaultSetpointMax] = useState('36')
-  const [homeSite, setHomeSite] = useState(SITE.name)
+  const [homeSite, setHomeSite] = useState(selectedYard.name)
   const [fleetAssetId, setFleetAssetId] = useState('')
   const [masterNotes, setMasterNotes] = useState('')
   const [recordStatus, setRecordStatus] =
@@ -144,7 +145,7 @@ export function TrailerRegisterModal({
           ? ''
           : String(trailer.defaultSetpointMax),
       )
-      setHomeSite(trailer.homeSite || SITE.name)
+      setHomeSite(trailer.homeSite || selectedYard.name)
       setFleetAssetId(trailer.fleetAssetId ?? '')
       setMasterNotes(trailer.masterNotes ?? '')
       setRecordStatus(trailer.recordStatus ?? 'active')
@@ -176,7 +177,7 @@ export function TrailerRegisterModal({
     setOemUnitId('')
     setDefaultSetpointMin('32')
     setDefaultSetpointMax('36')
-    setHomeSite(SITE.name)
+    setHomeSite(selectedYard.name)
     setFleetAssetId('')
     setMasterNotes('')
     setRecordStatus('active')
@@ -188,7 +189,7 @@ export function TrailerRegisterModal({
     setTempStatus('ok')
     setReeferAlarm(false)
     setSelectedSmartDeviceIds([])
-  }, [open, trailer, extraDeviceId, trailers, getDevicesForTrailer])
+  }, [open, trailer, extraDeviceId, trailers, getDevicesForTrailer, selectedYard.name])
 
   const mappableSmartDevices = useMemo(
     () =>
@@ -392,7 +393,7 @@ export function TrailerRegisterModal({
           : undefined,
       defaultSetpointMin: parsedDefaultMin,
       defaultSetpointMax: parsedDefaultMax,
-      homeSite: homeSite.trim() || SITE.name,
+      homeSite: homeSite.trim() || selectedYard.name,
       fleetAssetId: fleetAssetId.trim() || undefined,
       masterNotes: masterNotes.trim() || undefined,
     }
@@ -526,19 +527,18 @@ export function TrailerRegisterModal({
                     autoFocus
                   />
                 </label>
-                <label className="field">
+                <div className="field">
                   <span>Ownership</span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={ownership}
-                    onChange={(e) =>
-                      handleOwnership(e.target.value as Ownership)
-                    }
-                  >
-                    <option value="bh">BH-owned</option>
-                    <option value="carrier">Carrier</option>
-                  </select>
-                </label>
+                    searchable={false}
+                    options={[
+                      { value: 'bh', label: 'BH-owned' },
+                      { value: 'carrier', label: 'Carrier' },
+                    ]}
+                    onChange={(v) => handleOwnership(v as Ownership)}
+                  />
+                </div>
                 <label className="field">
                   <span>Carrier</span>
                   <input
@@ -547,31 +547,33 @@ export function TrailerRegisterModal({
                     onChange={(e) => setCarrier(e.target.value)}
                   />
                 </label>
-                <label className="field">
+                <div className="field">
                   <span>Trailer type</span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={trailerType}
-                    onChange={(e) =>
-                      handleTrailerType(e.target.value as TrailerType)
-                    }
-                  >
-                    {(Object.keys(TRAILER_TYPE_META) as TrailerType[]).map(
-                      (k) => (
-                        <option key={k} value={k}>
-                          {TRAILER_TYPE_META[k]}
-                        </option>
-                      ),
+                    searchable={false}
+                    options={(Object.keys(TRAILER_TYPE_META) as TrailerType[]).map(
+                      (k) => ({
+                        value: k,
+                        label: TRAILER_TYPE_META[k],
+                      }),
                     )}
-                  </select>
-                </label>
-                <label className="field">
+                    onChange={(v) => handleTrailerType(v as TrailerType)}
+                  />
+                </div>
+                <div className="field">
                   <span>Length</span>
-                  <select
-                    className="select"
-                    value={lengthPreset}
-                    onChange={(e) => {
-                      const next = e.target.value
+                  <UiSelect
+                    value={String(lengthPreset)}
+                    searchable={false}
+                    options={[
+                      ...TRAILER_LENGTH_PRESETS.map((ft) => ({
+                        value: String(ft),
+                        label: `${ft}′`,
+                      })),
+                      { value: 'other', label: 'Other' },
+                    ]}
+                    onChange={(next) => {
                       if (next === 'other') {
                         setLengthPreset('other')
                         if (!lengthOther) setLengthOther('')
@@ -580,15 +582,8 @@ export function TrailerRegisterModal({
                         setLengthOther('')
                       }
                     }}
-                  >
-                    {TRAILER_LENGTH_PRESETS.map((ft) => (
-                      <option key={ft} value={ft}>
-                        {ft}′
-                      </option>
-                    ))}
-                    <option value="other">Other</option>
-                  </select>
-                </label>
+                  />
+                </div>
                 {lengthPreset === 'other' ? (
                   <label className="field">
                     <span>Custom length (ft)</span>
@@ -601,25 +596,21 @@ export function TrailerRegisterModal({
                     />
                   </label>
                 ) : null}
-                <label className="field">
+                <div className="field">
                   <span>Reefer brand</span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={reeferBrand}
-                    onChange={(e) =>
-                      handleReeferBrand(e.target.value as ReeferBrand)
-                    }
+                    searchable={false}
                     disabled={trailerType === 'dry'}
-                  >
-                    {(Object.keys(REEFER_BRAND_META) as ReeferBrand[]).map(
-                      (k) => (
-                        <option key={k} value={k}>
-                          {REEFER_BRAND_META[k]}
-                        </option>
-                      ),
+                    options={(Object.keys(REEFER_BRAND_META) as ReeferBrand[]).map(
+                      (k) => ({
+                        value: k,
+                        label: REEFER_BRAND_META[k],
+                      }),
                     )}
-                  </select>
-                </label>
+                    onChange={(v) => handleReeferBrand(v as ReeferBrand)}
+                  />
+                </div>
                 {reeferBrand === 'thermo_king' ? (
                   <label className="field">
                     <span>Thermo King unit ID</span>
@@ -656,16 +647,20 @@ export function TrailerRegisterModal({
                     }}
                   />
                 </div>
-                <label className="field">
+                <div className="field">
                   <span>Home site</span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={homeSite}
-                    onChange={(e) => setHomeSite(e.target.value)}
-                  >
-                    <option value={SITE.name}>{SITE.name}</option>
-                  </select>
-                </label>
+                    searchable={false}
+                    options={[
+                      {
+                        value: selectedYard.name,
+                        label: selectedYard.name,
+                      },
+                    ]}
+                    onChange={setHomeSite}
+                  />
+                </div>
                 <label className="field">
                   <span>Product profile</span>
                   <input
@@ -685,37 +680,32 @@ export function TrailerRegisterModal({
                 </label>
                 {editingId ? (
                   <>
-                    <label className="field">
+                    <div className="field">
                       <span>Record status</span>
-                      <select
-                        className="select"
+                      <UiSelect
                         value={recordStatus}
-                        onChange={(e) =>
-                          setRecordStatus(
-                            e.target.value as TrailerRecordStatus,
-                          )
+                        searchable={false}
+                        options={[
+                          { value: 'active', label: 'Active' },
+                          { value: 'disabled', label: 'Disabled' },
+                        ]}
+                        onChange={(v) =>
+                          setRecordStatus(v as TrailerRecordStatus)
                         }
-                      >
-                        <option value="active">Active</option>
-                        <option value="disabled">Disabled</option>
-                      </select>
-                    </label>
-                    <label className="field">
+                      />
+                    </div>
+                    <div className="field">
                       <span>Yard status</span>
-                      <select
-                        className="select"
+                      <UiSelect
                         value={status}
-                        onChange={(e) =>
-                          setStatus(e.target.value as TrailerStatus)
-                        }
-                      >
-                        {yardStatuses.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        searchable={false}
+                        options={yardStatuses.map((s) => ({
+                          value: s,
+                          label: s,
+                        }))}
+                        onChange={(v) => setStatus(v as TrailerStatus)}
+                      />
+                    </div>
                   </>
                 ) : null}
               </div>
@@ -734,18 +724,30 @@ export function TrailerRegisterModal({
 
             <div className="form-section">
               <div className="eyebrow">Cold chain</div>
-              <label className="field">
+              <div className="field">
                 <span>Telemetry source</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={
                     telemetrySource === 'thermo_king' &&
                     reeferBrand === 'thermo_king'
                       ? 'thermo_king'
                       : 'manual'
                   }
-                  onChange={(e) => {
-                    const next = e.target.value as TelemetrySource
+                  searchable={false}
+                  disabled={trailerType === 'dry' || reeferBrand === 'none'}
+                  options={[
+                    ...(reeferBrand === 'thermo_king'
+                      ? [
+                          {
+                            value: 'thermo_king',
+                            label: 'Thermo King TracKing',
+                          },
+                        ]
+                      : []),
+                    { value: 'manual', label: 'Manual only' },
+                  ]}
+                  onChange={(v) => {
+                    const next = v as TelemetrySource
                     setTelemetrySource(next)
                     setTelemetry(next !== 'manual')
                     if (next === 'manual') {
@@ -755,14 +757,8 @@ export function TrailerRegisterModal({
                       setTempStatus('ok')
                     }
                   }}
-                  disabled={trailerType === 'dry' || reeferBrand === 'none'}
-                >
-                  {reeferBrand === 'thermo_king' ? (
-                    <option value="thermo_king">Thermo King TracKing</option>
-                  ) : null}
-                  <option value="manual">Manual only</option>
-                </select>
-              </label>
+                />
+              </div>
               {reeferBrand === 'thermo_king' ? (
                 <label className="check-row">
                   <input
@@ -818,23 +814,19 @@ export function TrailerRegisterModal({
                         disabled={!telemetry}
                       />
                     </label>
-                    <label className="field">
+                    <div className="field">
                       <span>Temp status</span>
-                      <select
-                        className="select"
+                      <UiSelect
                         value={tempStatus}
-                        onChange={(e) =>
-                          setTempStatus(e.target.value as TempStatus)
-                        }
+                        searchable={false}
                         disabled={!telemetry}
-                      >
-                        {tempStatuses.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        options={tempStatuses.map((s) => ({
+                          value: s,
+                          label: s,
+                        }))}
+                        onChange={(v) => setTempStatus(v as TempStatus)}
+                      />
+                    </div>
                   </div>
                   <label className="check-row">
                     <input

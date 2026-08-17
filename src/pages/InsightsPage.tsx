@@ -189,7 +189,6 @@ export function InsightsPage() {
     <div className="page-enter insights-page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">AI-driven intelligence</div>
           <h1>Insights</h1>
           <p>
             Live recommendations from live yard state — temperature risk,

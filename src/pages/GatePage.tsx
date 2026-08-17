@@ -24,6 +24,7 @@ import {
 import { Pagination, usePagination } from '../components/Pagination'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { useSnackbar } from '../components/Snackbar'
+import { UiSelect } from '../components/UiSelect'
 import { isOnSite, useYard } from '../yard/YardContext'
 import { useSmartYard } from '../smart/SmartYardContext'
 import { useGeofence } from '../geofence/GeofenceContext'
@@ -357,7 +358,6 @@ export function GatePage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Gate operations</div>
           <h1>Gates</h1>
           <p>
             Configure lanes, check trailers in and out, assign a device, and
@@ -385,7 +385,7 @@ export function GatePage() {
               title={
                 canAssignSlot
                   ? 'Assign a parking slot'
-                  : 'Unavailable — check in a trailer first, or free a parking slot in Yards'
+                  : 'Unavailable — check in a trailer first, or free a parking slot in Yard Map'
               }
             >
               Assign parking slot
@@ -425,7 +425,7 @@ export function GatePage() {
           {!canAssignSlot ? (
             <p className="btn-disabled-hint">
               Assign unavailable — check in a trailer first, or free a parking
-              slot in Yards.
+              slot in Yard Map.
             </p>
           ) : awaiting.length ? (
             <p className="btn-enabled-hint">
@@ -873,7 +873,7 @@ export function GatePage() {
                 className="btn btn-ghost"
                 onClick={() => navigate('/yards')}
               >
-                Open Yards
+                Open Yard Map
               </button>
               <button
                 type="button"
@@ -887,7 +887,7 @@ export function GatePage() {
             <h2>Trailers waiting for yard slot</h2>
             <p>
               After gate check-in, assign an empty parking slot here or from
-              Trailers / Yards. BH-owned units start cold-chain monitoring once
+              Trailers / Yard Map. BH-owned units start cold-chain monitoring once
               parked.
             </p>
             <div className="list" style={{ margin: '0 -1.3rem' }}>
@@ -967,38 +967,34 @@ export function GatePage() {
                 Complete outbound exit: mark trailer Departed, unassign the
                 Trailer Device, and return it to the cage for charging.
               </p>
-              <label className="field">
+              <div className="field">
                 <span>Trailer</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={exitTrailerId}
-                  onChange={(e) => setExitTrailerId(e.target.value)}
-                >
-                  <option value="">Select trailer…</option>
-                  {exitEligible.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.number} · {t.status}
-                      {getDeviceForTrailer(t.number)
+                  placeholder="Select trailer…"
+                  options={exitEligible.map((t) => ({
+                    value: t.id,
+                    label: `${t.number} · ${t.status}${
+                      getDeviceForTrailer(t.number)
                         ? ` · ${getDeviceForTrailer(t.number)!.id}`
-                        : ' · no device'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
+                        : ' · no device'
+                    }`,
+                  }))}
+                  onChange={setExitTrailerId}
+                />
+              </div>
+              <div className="field">
                 <span>Outbound lane</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={exitLane}
-                  onChange={(e) => setExitLane(e.target.value)}
-                >
-                  {outboundLanes.map((l) => (
-                    <option key={l.id} value={l.name}>
-                      {l.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  searchable={false}
+                  options={outboundLanes.map((l) => ({
+                    value: l.name,
+                    label: l.name,
+                  }))}
+                  onChange={setExitLane}
+                />
+              </div>
             </div>
             <div className="modal-actions">
               <button
@@ -1111,20 +1107,21 @@ export function GatePage() {
                       autoFocus
                     />
                   </label>
-                  <label className="field" style={{ gridColumn: '1 / -1' }}>
+                  <div className="field" style={{ gridColumn: '1 / -1' }}>
                     <span>Direction</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={laneDirection}
-                      onChange={(e) =>
-                        setLaneDirection(e.target.value as GateLaneDirection)
+                      searchable={false}
+                      options={[
+                        { value: 'in', label: 'Inbound' },
+                        { value: 'out', label: 'Outbound' },
+                        { value: 'both', label: 'Flex (both)' },
+                      ]}
+                      onChange={(v) =>
+                        setLaneDirection(v as GateLaneDirection)
                       }
-                    >
-                      <option value="in">Inbound</option>
-                      <option value="out">Outbound</option>
-                      <option value="both">Flex (both)</option>
-                    </select>
-                  </label>
+                    />
+                  </div>
                   <label className="field" style={{ gridColumn: '1 / -1' }}>
                     <span>Note (optional)</span>
                     <input

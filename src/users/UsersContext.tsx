@@ -12,6 +12,7 @@ import {
   type UserRole,
   type UserStatus,
   DEFAULT_USER_SITE,
+  normalizeUserSites,
 } from '../data/users'
 import { formatUsPhone } from '../utils/usFormat'
 import { db } from '../db/yardDb'
@@ -20,7 +21,8 @@ export type NewUserInput = {
   name: string
   email: string
   role: UserRole
-  site: string
+  site?: string
+  sites: string[]
   phone?: string
   status?: UserStatus
   password: string
@@ -74,13 +76,15 @@ export function UsersProvider({ children }: { children: ReactNode }) {
       if (password.length < 6) {
         throw new Error('Password must be at least 6 characters.')
       }
+      const sites = normalizeUserSites(input.sites, input.site)
       const user: ManagedUser = {
         id: `u-${Date.now()}`,
         name: input.name.trim(),
         email: input.email.trim().toLowerCase(),
         role: input.role,
         status: input.status ?? 'invited',
-        site: input.site.trim() || DEFAULT_USER_SITE,
+        site: sites[0] ?? DEFAULT_USER_SITE,
+        sites,
         lastActive: input.status === 'active' ? 'Just now' : 'Invite pending',
         phone: input.phone?.trim() ? formatUsPhone(input.phone) : undefined,
         password,
@@ -101,6 +105,13 @@ export function UsersProvider({ children }: { children: ReactNode }) {
         ...patch,
         id,
         password: patch.password?.trim() || existing.password,
+      }
+      if (patch.sites != null) {
+        next.sites = normalizeUserSites(patch.sites, patch.site ?? existing.site)
+        next.site = next.sites[0] ?? DEFAULT_USER_SITE
+      } else if (patch.site != null) {
+        next.sites = normalizeUserSites(existing.sites, patch.site)
+        next.site = next.sites[0] ?? DEFAULT_USER_SITE
       }
       if (patch.phone != null) {
         next.phone = patch.phone.trim() ? formatUsPhone(patch.phone) : undefined

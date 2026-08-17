@@ -11,6 +11,7 @@ import { useYard } from '../yard/YardContext'
 import { ModalCloseBtn } from './ActionIcons'
 import { YardStatusPill } from './Badges'
 import { useSnackbar } from './Snackbar'
+import { UiSelect } from './UiSelect'
 
 type Props = {
   open: boolean
@@ -118,37 +119,34 @@ export function UpdateTrailerStatusModal({ open, onClose, trailerId }: Props) {
             </p>
 
             <div className="form-grid">
-              <label className="field" style={{ gridColumn: '1 / -1' }}>
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <span>Yard status</span>
-                <select
-                  className="select"
+                <UiSelect
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as TrailerStatus)}
-                  autoFocus
-                >
-                  {yardStatuses.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  searchable={false}
+                  options={yardStatuses.map((s) => ({
+                    value: s,
+                    label: s,
+                  }))}
+                  onChange={(v) => setStatus(v as TrailerStatus)}
+                />
+              </div>
 
               {canEditWorkflow ? (
-                <label className="field" style={{ gridColumn: '1 / -1' }}>
+                <div className="field" style={{ gridColumn: '1 / -1' }}>
                   <span>Operational hold</span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={opsHold}
-                    onChange={(e) => setOpsHold(e.target.value as OpsHold)}
-                  >
-                    {(Object.keys(OPS_HOLD_META) as OpsHold[]).map((h) => (
-                      <option key={h} value={h}>
-                        {OPS_HOLD_META[h]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    searchable={false}
+                    options={(Object.keys(OPS_HOLD_META) as OpsHold[]).map(
+                      (h) => ({
+                        value: h,
+                        label: OPS_HOLD_META[h],
+                      }),
+                    )}
+                    onChange={(v) => setOpsHold(v as OpsHold)}
+                  />
+                </div>
               ) : null}
             </div>
           </div>

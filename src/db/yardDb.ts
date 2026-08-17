@@ -1,7 +1,8 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { AuthUser } from '../auth/types'
 import {
-  DEFAULT_YARD_LAYOUT,
+  SARASOTA_YARD_LAYOUT,
+  defaultLayoutForYard,
   normalizeYardLayout,
   withMasterDefaults,
   type GateEvent,
@@ -9,9 +10,16 @@ import {
   type Trailer,
   type YardLayout,
 } from '../data/trailers'
-import { seedUsers, type ManagedUser, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE } from '../data/users'
+import { seedUsers, type ManagedUser, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE, normalizeUserSite, normalizeUserSites } from '../data/users'
 import { seedDevices, type YardDevice } from '../data/platform'
-import { buildLiveSeed } from './liveSeed'
+import { DEFAULT_YARD_ID, YARD_SITES, withSiteDefaults, type YardSite } from '../data/yards'
+import { buildSarasotaSeed } from '../data/sarasotaSeed'
+import {
+  bindSeedRowsToTrailers,
+  CARRIER_PREFIX_REMAP,
+  LEGACY_GATE_TRAILER_FIX,
+} from '../data/seedConsistency'
+import { buildLiveSeed, hydrateTrailerSeed } from './liveSeed'
 
 type MetaRow = { key: string; value: string }
 
@@ -21,6 +29,7 @@ class BoarsHeadYardDB extends Dexie {
   movements!: EntityTable<Movement, 'id'>
   gateEvents!: EntityTable<GateEvent, 'id'>
   devices!: EntityTable<YardDevice, 'id'>
+  sites!: EntityTable<YardSite, 'id'>
   meta!: EntityTable<MetaRow, 'key'>
 
   constructor() {
@@ -57,6 +66,32 @@ class BoarsHeadYardDB extends Dexie {
             if (!t.recordStatus) t.recordStatus = 'active'
           })
       })
+    this.version(4)
+      .stores({
+        users: 'id, email, role, status',
+        trailers: 'id, number, status, recordStatus, slot, zone, yardId',
+        movements: 'id, trailerId, time, yardId',
+        gateEvents: 'id, trailerId, time, yardId',
+        devices: 'id, kind, health, status',
+        meta: 'key',
+      })
+      .upgrade(async (tx) => {
+        const stamp = (row: { yardId?: string }) => {
+          if (!row.yardId) row.yardId = DEFAULT_YARD_ID
+        }
+        await tx.table('trailers').toCollection().modify(stamp)
+        await tx.table('movements').toCollection().modify(stamp)
+        await tx.table('gateEvents').toCollection().modify(stamp)
+      })
+    this.version(5).stores({
+      users: 'id, email, role, status',
+      trailers: 'id, number, status, recordStatus, slot, zone, yardId',
+      movements: 'id, trailerId, time, yardId',
+      gateEvents: 'id, trailerId, time, yardId',
+      devices: 'id, kind, health, status',
+      sites: 'id, status, code',
+      meta: 'key',
+    })
   }
 }
 
@@ -67,7 +102,18 @@ const LIVE_SEED_V3 = 'live_seed_v3'
 const DEVICES_SEEDED_KEY = 'devices_seeded_v2'
 const REGISTER_EXTRA_KEY = 'register_extra_v1'
 const YARD_LAYOUT_KEY = 'yard_layout_v1'
+const SARASOTA_SEED_KEY = 'sarasota_seed_v2'
+const PLATFORM_SR_DEVICES_KEY = 'platform_sr_devices_v1'
+const BH_PREFIX_KEY = 'bh_register_prefix_v1'
 const AUTH_KEY = 'auth_session'
+
+function yardLayoutMetaKey(yardId: string) {
+  return `yard_layout:${yardId}`
+}
+
+function selectedYardMetaKey(userId: string) {
+  return `selected_yard:${userId}`
+}
 
 export async function ensureDbSeeded() {
   const seeded = await db.meta.get(SEEDED_KEY)
@@ -160,7 +206,7 @@ export async function ensureDbSeeded() {
   const extra = await db.meta.get(REGISTER_EXTRA_KEY)
   if (extra?.value !== '1') {
     const extras = (await db.trailers.toArray()).filter(
-      (t) => t.id === 'bh-5501' || t.id === 'cx-9901',
+      (t) => t.id === 'bh-5501' || t.id === 'bh-9901' || t.id === 'cx-9901',
     )
     await db.transaction('rw', db.trailers, db.meta, async () => {
       for (const t of extras) {
@@ -234,6 +280,37 @@ export async function ensureDbSeeded() {
     })
   }
 
+  const userYardAlign = await db.meta.get('user_yard_align_v1')
+  if (userYardAlign?.value !== '1') {
+    await db.transaction('rw', db.users, db.meta, async () => {
+      const users = await db.users.toArray()
+      for (const u of users) {
+        const site = normalizeUserSite(u.site)
+        if (site !== u.site) await db.users.put({ ...u, site })
+      }
+      await db.meta.put({ key: 'user_yard_align_v1', value: '1' })
+    })
+  }
+
+  const userYardsMulti = await db.meta.get('user_yards_multi_v1')
+  if (userYardsMulti?.value !== '1') {
+    await db.transaction('rw', db.users, db.meta, async () => {
+      const users = await db.users.toArray()
+      for (const u of users) {
+        const sites = normalizeUserSites(u.sites, u.site)
+        if (
+          u.site !== sites[0] ||
+          !u.sites?.length ||
+          u.sites.length !== sites.length ||
+          sites.some((s, i) => s !== u.sites?.[i])
+        ) {
+          await db.users.put({ ...u, site: sites[0] ?? DEFAULT_USER_SITE, sites })
+        }
+      }
+      await db.meta.put({ key: 'user_yards_multi_v1', value: '1' })
+    })
+  }
+
   // Patch low-fuel demo level so Exceptions list includes Low fuel rows
   const lowFuelPatch = await db.meta.get('low_fuel_exception_v1')
   if (lowFuelPatch?.value !== '1') {
@@ -246,34 +323,295 @@ export async function ensureDbSeeded() {
     })
   }
 
-  // If FTL-440 is parked but still has an open gate event, mark the gate cleared
-  const ftlGates = await db.gateEvents.where('trailerId').equals('ftl-440').toArray()
-  const ftl = await db.trailers.get('ftl-440')
-  if (ftl?.slot) {
-    for (const g of ftlGates) {
-      if (g.status === 'processing' || g.status === 'held') {
-        await db.gateEvents.put({ ...g, status: 'cleared' })
+  // If BH-2440 (was FTL-440) is parked but still has an open gate event, mark the gate cleared
+  const ftlIds = ['bh-2440', 'ftl-440']
+  for (const trailerId of ftlIds) {
+    const ftlGates = await db.gateEvents.where('trailerId').equals(trailerId).toArray()
+    const ftl = await db.trailers.get(trailerId)
+    if (ftl?.slot) {
+      for (const g of ftlGates) {
+        if (g.status === 'processing' || g.status === 'held') {
+          await db.gateEvents.put({ ...g, status: 'cleared' })
+        }
       }
     }
   }
+
+  // Stamp missing yardId on older rows (also covered by Dexie v4 upgrade)
+  const missingYard = (await db.trailers.toArray()).filter((t) => !t.yardId)
+  if (missingYard.length) {
+    await db.transaction('rw', db.trailers, db.movements, db.gateEvents, async () => {
+      for (const t of await db.trailers.toArray()) {
+        if (!t.yardId) await db.trailers.put({ ...t, yardId: DEFAULT_YARD_ID })
+      }
+      for (const m of await db.movements.toArray()) {
+        if (!m.yardId) await db.movements.put({ ...m, yardId: DEFAULT_YARD_ID })
+      }
+      for (const g of await db.gateEvents.toArray()) {
+        if (!g.yardId) await db.gateEvents.put({ ...g, yardId: DEFAULT_YARD_ID })
+      }
+    })
+  }
+
+  const sarasotaSeeded = await db.meta.get(SARASOTA_SEED_KEY)
+  if (sarasotaSeeded?.value !== '1') {
+    const now = Date.now()
+    const seed = buildSarasotaSeed()
+    await db.transaction(
+      'rw',
+      db.trailers,
+      db.movements,
+      db.gateEvents,
+      db.meta,
+      async () => {
+        for (const t of seed.trailers) {
+          const existing = await db.trailers.get(t.id)
+          if (!existing) {
+            await db.trailers.put(hydrateTrailerSeed({ ...t, yardId: 'srq' }, now))
+          }
+        }
+        for (const [i, m] of seed.movements.entries()) {
+          const existing = await db.movements.get(m.id)
+          if (!existing) {
+            await db.movements.put({
+              ...m,
+              yardId: 'srq',
+              timeMs: now - (20 + i * 40) * 60 * 1000,
+            })
+          }
+        }
+        for (const [i, g] of seed.gateEvents.entries()) {
+          const existing = await db.gateEvents.get(g.id)
+          if (!existing) {
+            await db.gateEvents.put({
+              ...g,
+              yardId: 'srq',
+              timeMs: now - (18 + i * 90) * 60 * 1000,
+            })
+          }
+        }
+        const layoutRow = await db.meta.get(yardLayoutMetaKey('srq'))
+        if (!layoutRow?.value) {
+          await db.meta.put({
+            key: yardLayoutMetaKey('srq'),
+            value: JSON.stringify(SARASOTA_YARD_LAYOUT),
+          })
+        }
+        await db.meta.put({ key: SARASOTA_SEED_KEY, value: '1' })
+      },
+    )
+  }
+
+  const platformSr = await db.meta.get(PLATFORM_SR_DEVICES_KEY)
+  if (platformSr?.value !== '1') {
+    const srDevices = seedDevices.filter(
+      (d) => d.id === 'tk-sr4101' || d.id === 'tk-sr4106',
+    )
+    await db.transaction('rw', db.devices, db.meta, async () => {
+      for (const d of srDevices) {
+        const existing = await db.devices.get(d.id)
+        if (!existing) await db.devices.put(d)
+      }
+      await db.meta.put({ key: PLATFORM_SR_DEVICES_KEY, value: '1' })
+    })
+  }
+
+  await ensureSitesSeeded()
+  await remapCarrierPrefixTrailers()
+  await sanitizeMovementAndGateRefs()
 }
 
-export async function loadYardLayout(): Promise<YardLayout> {
-  const row = await db.meta.get(YARD_LAYOUT_KEY)
-  if (!row?.value) return structuredClone(DEFAULT_YARD_LAYOUT)
+async function ensureSitesSeeded() {
+  const rows = await db.sites.toArray()
+  const byId = new Map(rows.map((s) => [s.id, s]))
+  await db.transaction('rw', db.sites, async () => {
+    for (const seed of YARD_SITES) {
+      const existing = byId.get(seed.id)
+      if (!existing) {
+        await db.sites.put(withSiteDefaults(seed))
+      } else if (!existing.status) {
+        await db.sites.put(withSiteDefaults(existing))
+      }
+    }
+  })
+}
+
+async function remapCarrierPrefixTrailers() {
+  const done = await db.meta.get(BH_PREFIX_KEY)
+  if (done?.value === '1') return
+
+  await db.transaction(
+    'rw',
+    db.trailers,
+    db.movements,
+    db.gateEvents,
+    db.devices,
+    db.meta,
+    async () => {
+      for (const map of CARRIER_PREFIX_REMAP) {
+        const old =
+          (await db.trailers.get(map.oldId)) ??
+          (await db.trailers.where('number').equals(map.oldNumber).first())
+        if (!old) continue
+
+        const fleetAssetId =
+          !old.fleetAssetId ||
+          old.fleetAssetId.includes(map.oldNumber) ||
+          old.fleetAssetId === `ASSET-${map.oldNumber}`
+            ? `ASSET-${map.number}`
+            : old.fleetAssetId
+
+        const taken = await db.trailers.get(map.id)
+        if (taken && taken.id !== old.id) {
+          await db.trailers.put({
+            ...old,
+            number: map.number,
+            fleetAssetId,
+          })
+        } else {
+          if (old.id !== map.id) await db.trailers.delete(old.id)
+          await db.trailers.put({
+            ...old,
+            id: map.id,
+            number: map.number,
+            fleetAssetId,
+          })
+        }
+
+        const nextId = taken && taken.id !== old.id ? old.id : map.id
+        for (const m of await db.movements.toArray()) {
+          if (m.trailerId === old.id || m.trailerNumber === map.oldNumber) {
+            await db.movements.put({
+              ...m,
+              trailerId: nextId,
+              trailerNumber: map.number,
+            })
+          }
+        }
+        for (const g of await db.gateEvents.toArray()) {
+          if (g.trailerId === old.id || g.trailerNumber === map.oldNumber) {
+            await db.gateEvents.put({
+              ...g,
+              trailerId: nextId,
+              trailerNumber: map.number,
+            })
+          }
+        }
+        for (const d of await db.devices.toArray()) {
+          if (d.assignedTrailer === map.oldNumber) {
+            await db.devices.put({
+              ...d,
+              assignedTrailer: map.number,
+              name: d.name.replace(map.oldNumber, map.number),
+            })
+          }
+        }
+      }
+      await db.meta.put({ key: BH_PREFIX_KEY, value: '1' })
+    },
+  )
+}
+
+async function sanitizeMovementAndGateRefs() {
+  const trailers = await db.trailers.toArray()
+  const refs = trailers.map((t) => ({
+    id: t.id,
+    number: t.number,
+    carrier: t.carrier,
+    seal: t.seal,
+  }))
+  const movements = await db.movements.toArray()
+  const gates = (await db.gateEvents.toArray()).map((g) => {
+    const fix = LEGACY_GATE_TRAILER_FIX[g.id]
+    if (!fix) return g
+    const missing =
+      !trailers.some((t) => t.id === g.trailerId) &&
+      !trailers.some(
+        (t) => t.number.trim().toUpperCase() === g.trailerNumber.trim().toUpperCase(),
+      )
+    if (!missing) return g
+    return { ...g, ...fix }
+  })
+
+  const boundMoves = bindSeedRowsToTrailers(movements, refs)
+  const boundGates = bindSeedRowsToTrailers(gates, refs)
+  const keepMoveIds = new Set(boundMoves.map((m) => m.id))
+  const keepGateIds = new Set(boundGates.map((g) => g.id))
+
+  await db.transaction('rw', db.movements, db.gateEvents, async () => {
+    for (const m of boundMoves) {
+      const orig = movements.find((row) => row.id === m.id)
+      if (
+        orig &&
+        (orig.trailerId !== m.trailerId || orig.trailerNumber !== m.trailerNumber)
+      ) {
+        await db.movements.put(m)
+      }
+    }
+    for (const m of movements) {
+      if (!keepMoveIds.has(m.id) && (m.trailerId || m.trailerNumber)) {
+        await db.movements.delete(m.id)
+      }
+    }
+    for (const g of boundGates) {
+      const orig = gates.find((row) => row.id === g.id)
+      if (
+        orig &&
+        (orig.trailerId !== g.trailerId ||
+          orig.trailerNumber !== g.trailerNumber ||
+          orig.carrier !== g.carrier ||
+          orig.seal !== g.seal)
+      ) {
+        await db.gateEvents.put(g)
+      }
+    }
+    for (const g of gates) {
+      if (!keepGateIds.has(g.id) && (g.trailerId || g.trailerNumber)) {
+        await db.gateEvents.delete(g.id)
+      }
+    }
+  })
+}
+
+export async function loadYardLayout(
+  yardId: string = DEFAULT_YARD_ID,
+): Promise<YardLayout> {
+  const key = yardLayoutMetaKey(yardId)
+  let row = await db.meta.get(key)
+  if (!row?.value && yardId === DEFAULT_YARD_ID) {
+    row = await db.meta.get(YARD_LAYOUT_KEY)
+    if (row?.value) {
+      await db.meta.put({ key, value: row.value })
+    }
+  }
+  if (!row?.value) return defaultLayoutForYard(yardId)
   try {
     const parsed = JSON.parse(row.value) as Partial<YardLayout>
     return normalizeYardLayout(parsed)
   } catch {
-    return structuredClone(DEFAULT_YARD_LAYOUT)
+    return defaultLayoutForYard(yardId)
   }
 }
 
-export async function saveYardLayout(layout: YardLayout) {
+export async function saveYardLayout(
+  yardId: string,
+  layout: YardLayout,
+) {
   await db.meta.put({
-    key: YARD_LAYOUT_KEY,
+    key: yardLayoutMetaKey(yardId),
     value: JSON.stringify(normalizeYardLayout(layout)),
   })
+}
+
+export async function loadSelectedYardId(
+  userId: string,
+): Promise<string | null> {
+  const row = await db.meta.get(selectedYardMetaKey(userId))
+  return row?.value ?? null
+}
+
+export async function saveSelectedYardId(userId: string, yardId: string) {
+  await db.meta.put({ key: selectedYardMetaKey(userId), value: yardId })
 }
 
 export async function loadAuthSession(): Promise<AuthUser | null> {

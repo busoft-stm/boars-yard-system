@@ -9,6 +9,7 @@ import {
   type TempStatus,
   type Trailer,
 } from '../data/trailers'
+import { bindSeedRowsToTrailers } from '../data/seedConsistency'
 import { formatRelativeAgo, formatUsDateTime, formatUsTime } from '../utils/usFormat'
 
 /** Minutes-ago offsets for movement / gate event ordering (newest first). */
@@ -29,16 +30,21 @@ function buildHistoryWindow(
   points: TempPoint[],
   actual: number | null,
 ): TempPoint[] {
-  if (actual == null) return points
+  const manuals = points.filter((p) => p.source === 'manual')
+  if (actual == null) {
+    return points
+  }
   const labels = ['6h ago', '5h ago', '4h ago', '3h ago', '2h ago', '1h ago', 'Now']
-  const base = points.length ? points.map((p) => p.actual) : [actual]
+  const autoPoints = points.filter((p) => p.source !== 'manual')
+  const base = autoPoints.length ? autoPoints.map((p) => p.actual) : [actual]
   const tail = base.slice(-6)
   while (tail.length < 6) tail.unshift(actual)
   tail.push(actual)
-  return labels.map((t, i) => ({
+  const windowed: TempPoint[] = labels.map((t, i) => ({
     t,
     actual: Math.round(tail[i]! * 10) / 10,
   }))
+  return [...windowed, ...manuals]
 }
 
 /** Canonical live sample set — hydrated against the current clock on each reseed. */
@@ -75,6 +81,7 @@ function hydrateMovement(m: Movement, ageMin: number, now: number): Movement {
   const timeMs = now - ageMin * 60 * 1000
   return {
     ...m,
+    yardId: m.yardId ?? 'bhd',
     timeMs,
     time: formatUsTime(new Date(timeMs)),
   }
@@ -84,43 +91,19 @@ function hydrateGateEvent(g: GateEvent, ageMin: number, now: number): GateEvent 
   const timeMs = now - ageMin * 60 * 1000
   return {
     ...g,
+    yardId: g.yardId ?? 'bhd',
     timeMs,
     time: formatUsTime(new Date(timeMs)),
   }
 }
 
-/** Gate history rows aligned to trailers that exist in the register. */
-const CLEAN_GATE_EVENTS: GateEvent[] = staticGateEvents.map((g) => {
-  if (g.id === 'g2') {
-    return {
-      ...g,
-      trailerId: 'bh-5501',
-      trailerNumber: 'BH-5501',
-      carrier: "Boar’s Head",
-      seal: 'SL-00000',
-      status: 'cleared' as const,
-    }
-  }
-  if (g.id === 'g4') {
-    return {
-      ...g,
-      trailerId: 'cx-9901',
-      trailerNumber: 'CX-9901',
-      carrier: 'Carrier partner',
-      seal: 'SL-00001',
-      status: 'cleared' as const,
-    }
-  }
-  return g
-})
-
 export function buildLiveSeed(now = Date.now()) {
   const trailers = staticTrailers.map((t) => hydrateTrailerSeed(t, now))
-  const movements = staticMovements
+  const movements = bindSeedRowsToTrailers(staticMovements, trailers)
     .map((m, i) => hydrateMovement(m, MOVEMENT_AGE_MIN[i] ?? 360 + i * 20, now))
     .sort((a, b) => (b.timeMs ?? 0) - (a.timeMs ?? 0))
-  const gateEvents = CLEAN_GATE_EVENTS.map((g, i) =>
-    hydrateGateEvent(g, GATE_AGE_MIN[i] ?? 240 + i * 30, now),
+  const gateEvents = bindSeedRowsToTrailers(staticGateEvents, trailers).map(
+    (g, i) => hydrateGateEvent(g, GATE_AGE_MIN[i] ?? 240 + i * 30, now),
   )
 
   return { trailers, movements, gateEvents }
@@ -161,6 +144,13 @@ export function simulateTrailerTelemetry(
   now: number,
 ): Partial<Trailer> {
   const profile = telemetryProfile(t)
+
+  if (t.lastTelemetrySource === 'manual') {
+    const at = t.lastTelemetryAtMs ?? now
+    return {
+      lastUpdate: formatRelativeAgo(at, now),
+    }
+  }
 
   if (!t.telemetry || profile === 'offline') {
     const staleMs = t.lastTelemetryAtMs ?? now - 47 * 60 * 1000
@@ -203,5 +193,6 @@ export function simulateTrailerTelemetry(
     lastTelemetryAtMs: now,
     lastUpdate: 'Just now',
     history: buildHistoryWindow(t.history, actual),
+    lastTelemetrySource: 'thermo_king',
   }
 }

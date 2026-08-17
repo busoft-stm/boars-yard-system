@@ -4,10 +4,12 @@ import { useAuth } from '../auth/AuthContext'
 import {
   ROLE_META,
   ASSIGNABLE_ROLES,
-  DEFAULT_USER_SITE,
+  userSitesList,
   type UserRole,
   type UserStatus,
 } from '../data/users'
+import { yardById, yardIdForUserSite, type YardSite } from '../data/yards'
+import { useSites } from '../sites/SitesContext'
 import { useUsers } from '../users/UsersContext'
 import {
   ActionIconBtn,
@@ -30,6 +32,7 @@ import {
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useSnackbar } from '../components/Snackbar'
+import { UiSelect } from '../components/UiSelect'
 
 const roles = ASSIGNABLE_ROLES
 
@@ -46,6 +49,7 @@ type UserFieldKey =
   | 'email'
   | 'role'
   | 'status'
+  | 'site'
   | 'phone'
   | 'password'
   | 'confirmPassword'
@@ -57,12 +61,25 @@ function isValidUsPhone(raw: string) {
   return digits.length === 10 || (digits.length === 11 && digits.startsWith('1'))
 }
 
+function yardLabel(site: string, catalog: YardSite[]) {
+  const yard = yardById(yardIdForUserSite(site, catalog), catalog)
+  return `${yard.name} · ${yard.code}`
+}
+
+function yardsLabel(
+  user: { site: string; sites?: string[] },
+  catalog: YardSite[],
+) {
+  return userSitesList(user).map((s) => yardLabel(s, catalog)).join(', ')
+}
+
 function validateUserForm(input: {
   creating: boolean
   name: string
   email: string
   role: UserRole | ''
   status: UserStatus | ''
+  site: string[]
   phone: string
   password: string
   confirmPassword: string
@@ -78,6 +95,7 @@ function validateUserForm(input: {
   }
   if (input.creating && !input.role) errors.role = 'Role is required.'
   if (!input.status) errors.status = 'Status is required.'
+  if (!input.site.length) errors.site = 'Select at least one yard.'
   if (!input.phone.trim()) errors.phone = 'Phone is required.'
   else if (!isValidUsPhone(input.phone)) {
     errors.phone = 'Enter a 10-digit US phone number.'
@@ -109,6 +127,7 @@ export function UsersPage() {
   const { canManageUsers, user: me } = useAuth()
   const { users, addUser, updateUser, setUserPassword, deleteUser, setUserStatus } =
     useUsers()
+  const { sites: yardCatalog } = useSites()
   const { confirm, dialog: confirmDialog } = useConfirmDialog()
   const { success, error: showError } = useSnackbar()
   const [q, setQ] = useState('')
@@ -116,6 +135,7 @@ export function UsersPage() {
   const [roleFilter, setRoleFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [lastActiveFilter, setLastActiveFilter] = useState('all')
+  const [yardFilter, setYardFilter] = useState('all')
   const [open, setOpen] = useState(false)
   const [passwordModalId, setPasswordModalId] = useState<string | null>(null)
   const [showRoleInfo, setShowRoleInfo] = useState(false)
@@ -129,6 +149,7 @@ export function UsersPage() {
   const [role, setRole] = useState<UserRole | ''>('')
   const [phone, setPhone] = useState('')
   const [status, setStatus] = useState<UserStatus | ''>('')
+  const [site, setSite] = useState<string[]>([])
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -168,16 +189,33 @@ export function UsersPage() {
     () => uniqueOptions(users.map((u) => u.lastActive)),
     [users],
   )
+  const yardOptions = useMemo(
+    () =>
+      uniqueOptions(
+        users.flatMap((u) =>
+          userSitesList(u).map((s) => yardLabel(s, yardCatalog)),
+        ),
+      ),
+    [users, yardCatalog],
+  )
 
   const rows = useMemo(() => {
     return users
       .filter((u) => {
-        const hay = `${u.name} ${u.email} ${ROLE_META[u.role].label}`.toLowerCase()
+        const hay =
+          `${u.name} ${u.email} ${ROLE_META[u.role].label} ${yardsLabel(u, yardCatalog)}`.toLowerCase()
         if (q && !hay.includes(q.toLowerCase())) return false
         if (userFilter !== 'all' && u.name !== userFilter) return false
         if (roleFilter !== 'all' && u.role !== roleFilter) return false
         if (statusFilter !== 'all' && u.status !== statusFilter) return false
         if (lastActiveFilter !== 'all' && u.lastActive !== lastActiveFilter)
+          return false
+        if (
+          yardFilter !== 'all' &&
+          !userSitesList(u)
+            .map((s) => yardLabel(s, yardCatalog))
+            .includes(yardFilter)
+        )
           return false
         return true
       })
@@ -189,9 +227,11 @@ export function UsersPage() {
     roleFilter,
     statusFilter,
     lastActiveFilter,
+    yardFilter,
+    yardCatalog,
   ])
 
-  const filterKey = `${q}|${userFilter}|${roleFilter}|${statusFilter}|${lastActiveFilter}`
+  const filterKey = `${q}|${userFilter}|${roleFilter}|${statusFilter}|${lastActiveFilter}|${yardFilter}`
   const pagination = usePagination(rows, 10, filterKey)
 
   if (!canManageUsers) {
@@ -214,6 +254,7 @@ export function UsersPage() {
     setRole('')
     setPhone('')
     setStatus('')
+    setSite([])
     setPassword('')
     setConfirmPassword('')
     setError('')
@@ -230,6 +271,7 @@ export function UsersPage() {
     setRole(u.role)
     setPhone(u.phone ?? '')
     setStatus(u.status)
+    setSite(userSitesList(u))
     setPassword('')
     setConfirmPassword('')
     setError('')
@@ -253,6 +295,7 @@ export function UsersPage() {
       email,
       role,
       status,
+      site,
       phone,
       password,
       confirmPassword,
@@ -267,20 +310,21 @@ export function UsersPage() {
     }
     try {
       if (editingId) {
-        if (!status) return
+        if (!status || !site.length) return
         await updateUser(editingId, {
           name: name.trim(),
           phone: phone.trim(),
           status,
+          sites: site,
         })
         success(`User ${name.trim()} updated.`)
       } else {
-        if (!role || !status) return
+        if (!role || !status || !site.length) return
         await addUser({
           name,
           email,
           role,
-          site: DEFAULT_USER_SITE,
+          sites: site,
           phone,
           status,
           password,
@@ -330,7 +374,6 @@ export function UsersPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Access control</div>
           <div className="title-with-info">
             <h1>Users</h1>
             <button
@@ -344,8 +387,9 @@ export function UsersPage() {
             </button>
           </div>
           <p>
-            Add, edit, enable, or disable users. Set role and password when
-            creating an account. Email and role stay fixed after create.
+            Add, edit, enable, or disable users. Assign one or more yards so
+            non-admin accounts only see those sites after sign-in. Email and
+            role stay fixed after create.
           </p>
         </div>
         <div className="btn-row">
@@ -399,6 +443,7 @@ export function UsersPage() {
             roleFilter,
             statusFilter,
             lastActiveFilter,
+            yardFilter,
           ])}
           onReset={() => {
             setQ('')
@@ -406,6 +451,7 @@ export function UsersPage() {
             setRoleFilter('all')
             setStatusFilter('all')
             setLastActiveFilter('all')
+            setYardFilter('all')
           }}
         />
         <table>
@@ -439,6 +485,14 @@ export function UsersPage() {
                     <IconInfo size={14} />
                   </button>
                 </span>
+              </th>
+              <th>
+                <ColumnFilterHeader
+                  label="Yards"
+                  value={yardFilter}
+                  options={yardOptions}
+                  onChange={setYardFilter}
+                />
               </th>
               <th>
                 <ColumnFilterHeader
@@ -477,6 +531,7 @@ export function UsersPage() {
                     {ROLE_META[u.role].label}
                   </span>
                 </td>
+                <td className="trailer-meta">{yardsLabel(u, yardCatalog)}</td>
                 <td>
                   <span
                     className={`badge ${
@@ -587,7 +642,7 @@ export function UsersPage() {
             ))}
             {!rows.length ? (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={6} className="empty">
                   No users match the filters.
                 </td>
               </tr>
@@ -609,6 +664,7 @@ export function UsersPage() {
             roleFilter,
             statusFilter,
             lastActiveFilter,
+            yardFilter,
           ])}
         />
       </div>
@@ -623,7 +679,6 @@ export function UsersPage() {
           >
             <div className="modal-head">
               <div>
-                <div className="eyebrow">Directory</div>
                 <h2>{editingId ? 'Edit user' : 'Add user'}</h2>
               </div>
               <ModalCloseBtn onClick={() => setOpen(false)} />
@@ -668,59 +723,101 @@ export function UsersPage() {
                   />
                   <FieldError id="user-email-error" message={fieldErrors.email} />
                 </label>
-                <label className={`field${fieldErrors.role ? ' is-invalid' : ''}`}>
+                <div className={`field${fieldErrors.role ? ' is-invalid' : ''}`}>
                   <span>
                     Role <em className="req" aria-hidden>*</em>
                   </span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={role}
-                    onChange={(e) => {
-                      setRole(e.target.value as UserRole | '')
-                      clearFieldError('role')
-                    }}
+                    placeholder="Select role"
                     disabled={Boolean(editingId)}
                     aria-readonly={Boolean(editingId)}
                     aria-invalid={Boolean(fieldErrors.role)}
-                    aria-describedby={fieldErrors.role ? 'user-role-error' : undefined}
-                  >
-                    {!editingId ? (
-                      <option value="">Select role</option>
-                    ) : null}
-                    {(role && !ASSIGNABLE_ROLES.includes(role)
-                      ? [...ASSIGNABLE_ROLES, role]
-                      : ASSIGNABLE_ROLES
-                    ).map((r) => (
-                      <option key={r} value={r}>
-                        {ROLE_META[r].label}
-                      </option>
-                    ))}
-                  </select>
+                    aria-describedby={
+                      fieldErrors.role ? 'user-role-error' : undefined
+                    }
+                    searchable={false}
+                    options={(
+                      role && !ASSIGNABLE_ROLES.includes(role)
+                        ? [...ASSIGNABLE_ROLES, role]
+                        : ASSIGNABLE_ROLES
+                    ).map((r) => ({
+                      value: r,
+                      label: ROLE_META[r].label,
+                    }))}
+                    onChange={(v) => {
+                      setRole(v as UserRole | '')
+                      clearFieldError('role')
+                    }}
+                  />
                   <FieldError id="user-role-error" message={fieldErrors.role} />
-                </label>
-                <label className={`field${fieldErrors.status ? ' is-invalid' : ''}`}>
+                </div>
+                <div className={`field field-span${fieldErrors.site ? ' is-invalid' : ''}`}>
+                  <span>
+                    Yards <em className="req" aria-hidden>*</em>
+                  </span>
+                  <div
+                    className="check-list"
+                    role="group"
+                    aria-label="Yards"
+                    aria-invalid={Boolean(fieldErrors.site)}
+                    aria-describedby={
+                      fieldErrors.site ? 'user-site-error' : undefined
+                    }
+                  >
+                    {yardCatalog.map((yard) => {
+                      const yardName = yard.name
+                      return (
+                        <label key={yard.id} className="check-row">
+                          <input
+                            type="checkbox"
+                            checked={site.includes(yardName)}
+                            onChange={(e) => {
+                              const on = e.target.checked
+                              setSite(
+                                yardCatalog
+                                  .map((y) => y.name)
+                                  .filter((y) =>
+                                    y === yardName ? on : site.includes(y),
+                                  ),
+                              )
+                              clearFieldError('site')
+                            }}
+                          />
+                          <span>
+                            {yard.name} · {yard.code}
+                            {yard.status === 'disabled' ? ' (disabled)' : ''}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                  <FieldError id="user-site-error" message={fieldErrors.site} />
+                </div>
+                <div className={`field${fieldErrors.status ? ' is-invalid' : ''}`}>
                   <span>
                     Status <em className="req" aria-hidden>*</em>
                   </span>
-                  <select
-                    className="select"
+                  <UiSelect
                     value={status}
-                    onChange={(e) => {
-                      setStatus(e.target.value as UserStatus | '')
+                    placeholder="Select status"
+                    aria-invalid={Boolean(fieldErrors.status)}
+                    aria-describedby={
+                      fieldErrors.status ? 'user-status-error' : undefined
+                    }
+                    searchable={false}
+                    options={[
+                      { value: 'active', label: 'Active' },
+                      { value: 'invited', label: 'Invited' },
+                      { value: 'disabled', label: 'Disabled' },
+                    ]}
+                    onChange={(v) => {
+                      setStatus(v as UserStatus | '')
                       clearFieldError('status')
                     }}
-                    aria-invalid={Boolean(fieldErrors.status)}
-                    aria-describedby={fieldErrors.status ? 'user-status-error' : undefined}
-                  >
-                    {!editingId ? (
-                      <option value="">Select status</option>
-                    ) : null}
-                    <option value="active">Active</option>
-                    <option value="invited">Invited</option>
-                    <option value="disabled">Disabled</option>
-                  </select>
+                  />
                   <FieldError id="user-status-error" message={fieldErrors.status} />
-                </label>
+                </div>
                 <label className={`field${fieldErrors.phone ? ' is-invalid' : ''}`}>
                   <span>
                     Phone <em className="req" aria-hidden>*</em>
@@ -796,14 +893,17 @@ export function UsersPage() {
 
               {!editingId ? (
                 <p className="trailer-meta" style={{ margin: '0.75rem 0 0' }}>
-                  The user signs in with this email and password. Admins can
-                  change the password later from the user list.
+                  The user signs in with this email and password and only sees
+                  the assigned yards (Platform Admin can still switch all
+                  yards). Admins can change the password later from the user
+                  list.
                 </p>
               ) : (
                 <p className="trailer-meta" style={{ margin: '0.75rem 0 0' }}>
                   Email and role cannot be changed after the account is created.
-                  To change this user’s password, use Change password on the
-                  list row.
+                  Changing yard takes effect at next sign-in (or immediately if
+                  this user is signed in here). To change the password, use
+                  Change password on the list row.
                 </p>
               )}
 

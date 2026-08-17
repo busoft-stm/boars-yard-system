@@ -25,6 +25,7 @@ import { ROLE_META } from '../data/users'
 import type { Trailer } from '../data/trailers'
 import { deriveTelemetrySource, trailerLocationLabel } from '../data/trailers'
 import { TelemetrySourceBadge } from '../components/OemBadges'
+import { UiSelect } from '../components/UiSelect'
 
 function statusBadgeClass(status: ExceptionStatus) {
   if (status === 'resolved') return 'ok'
@@ -261,7 +262,6 @@ export function AlertsPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Exception playbook</div>
           <h1>Exceptions</h1>
           <p>
             Assign, inspect, and resolve exceptions from TracKing (excursion,
@@ -400,21 +400,22 @@ export function AlertsPage() {
                         {row.assignee ?? '—'}
                       </span>
                     ) : (
-                      <select
-                        className="select select-compact"
+                      <UiSelect
+                        variant="compact"
                         value={row.assigneeId ?? ''}
+                        placeholder="Unassigned"
                         aria-label={`Assign ${trailer.number}`}
-                        onChange={(e) => onAssign(row.id, e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <option value="">Unassigned</option>
-                        {assignableUsers.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name} · {ROLE_META[u.role].label}
-                            {user?.id === u.id ? ' (you)' : ''}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '', label: 'Unassigned' },
+                          ...assignableUsers.map((u) => ({
+                            value: u.id,
+                            label: `${u.name} · ${ROLE_META[u.role].label}${
+                              user?.id === u.id ? ' (you)' : ''
+                            }`,
+                          })),
+                        ]}
+                        onChange={(v) => onAssign(row.id, v)}
+                      />
                     )}
                   </td>
                   <td>

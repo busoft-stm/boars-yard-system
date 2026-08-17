@@ -57,7 +57,6 @@ export function ArchitecturePage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Reference architecture</div>
           <h1>Smart Yard Architecture</h1>
           <p>
             End-to-end flow from trailer arrival through unified smart devices,

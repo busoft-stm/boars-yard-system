@@ -18,6 +18,7 @@ import { MaterialIcon } from '../components/MaterialIcon'
 import { Pagination, usePagination } from '../components/Pagination'
 import { ModalCloseBtn } from '../components/ActionIcons'
 import { useSnackbar } from '../components/Snackbar'
+import { UiSelect } from '../components/UiSelect'
 
 const INFRA_KINDS = Object.keys(INFRA_KIND_META) as InfraKind[]
 const INFRA_STATUSES = Object.keys(INFRA_OPS_STATUS_META) as InfraOpsStatus[]
@@ -212,7 +213,6 @@ export function YardInfrastructurePage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Automation layer</div>
           <h1>Yard Infrastructure</h1>
           <p>
             Yard Infrastructure acts as the automation layer of the Smart Yard
@@ -640,36 +640,30 @@ export function YardInfrastructurePage() {
                       required
                     />
                   </label>
-                  <label className="field">
+                  <div className="field">
                     <span>Kind *</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={kind}
-                      onChange={(e) => setKind(e.target.value as InfraKind)}
-                      required
-                    >
-                      {INFRA_KINDS.map((k) => (
-                        <option key={k} value={k}>
-                          {INFRA_KIND_META[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field">
+                      searchable={false}
+                      options={INFRA_KINDS.map((k) => ({
+                        value: k,
+                        label: INFRA_KIND_META[k],
+                      }))}
+                      onChange={(v) => setKind(v as InfraKind)}
+                    />
+                  </div>
+                  <div className="field">
                     <span>Zone *</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={zone}
-                      onChange={(e) => setZone(e.target.value)}
-                      required
-                    >
-                      {ZONE_OPTIONS.map((z) => (
-                        <option key={z} value={z}>
-                          {z}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      searchable={false}
+                      options={ZONE_OPTIONS.map((z) => ({
+                        value: z,
+                        label: z,
+                      }))}
+                      onChange={setZone}
+                    />
+                  </div>
                   <label className="field" style={{ gridColumn: '1 / -1' }}>
                     <span>Location *</span>
                     <input
@@ -680,23 +674,18 @@ export function YardInfrastructurePage() {
                       required
                     />
                   </label>
-                  <label className="field">
+                  <div className="field">
                     <span>Status *</span>
-                    <select
-                      className="select"
+                    <UiSelect
                       value={status}
-                      onChange={(e) =>
-                        setStatus(e.target.value as InfraOpsStatus)
-                      }
-                      required
-                    >
-                      {INFRA_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {INFRA_OPS_STATUS_META[s]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      searchable={false}
+                      options={INFRA_STATUSES.map((s) => ({
+                        value: s,
+                        label: INFRA_OPS_STATUS_META[s],
+                      }))}
+                      onChange={(v) => setStatus(v as InfraOpsStatus)}
+                    />
+                  </div>
                   <label className="field">
                     <span>Coverage / range</span>
                     <input

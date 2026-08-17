@@ -193,11 +193,10 @@ export function DockPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Dock operations</div>
           <h1>Docks</h1>
           <p>
             Dock assignment is optional — only trailers marked Dock required
-            enter this queue. Others stage for departure from Yards.
+            enter this queue. Others stage for departure from Yard Map.
           </p>
         </div>
         <div className="btn-row">

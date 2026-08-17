@@ -54,7 +54,6 @@ export function LoginPage() {
           <div className="login-card-brand">
             <BrandLogo size={48} />
           </div>
-          <div className="eyebrow">Secure access</div>
           <h2>Sign in</h2>
           <p className="login-help">
             Sign in with your work email and password. Platform Admin creates

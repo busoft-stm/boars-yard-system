@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { ROLE_META, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE } from '../data/users'
+import { ROLE_META, DEFAULT_USER_PASSWORD, normalizeUserSite, userSitesList } from '../data/users'
 import { useUsers } from '../users/UsersContext'
 import { loadAuthSession, saveAuthSession } from '../db/yardDb'
 import type { AuthUser } from './types'
@@ -58,8 +58,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(async (session) => {
         if (cancelled) return
         if (session?.role && ROLE_META[session.role]) {
+          const row = users.find((u) => u.id === session.id)
+          const sites = row ? userSitesList(row) : userSitesList(session)
           setUser({
             ...session,
+            name: row?.name ?? session.name,
+            email: row?.email ?? session.email,
+            site: sites[0] ?? session.site,
+            sites,
             roleLabel: ROLE_META[session.role].label,
           })
           setReady(true)
@@ -83,7 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               email: admin.email,
               role: admin.role,
               roleLabel: ROLE_META[admin.role].label,
-              site: admin.site,
+              site: userSitesList(admin)[0] ?? admin.site,
+              sites: userSitesList(admin),
             }
             await saveAuthSession(next)
             if (!cancelled) setUser(next)
@@ -129,13 +136,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false as const, error: 'Invalid email or password.' }
       }
 
+      const sites = userSitesList(known)
       const next: AuthUser = {
         id: known.id,
         name: known.name,
         email: known.email,
         role: known.role,
         roleLabel: ROLE_META[known.role].label,
-        site: known.site,
+        site: sites[0] ?? normalizeUserSite(known.site),
+        sites,
       }
 
       await saveAuthSession(next)
@@ -144,6 +153,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [findByEmail],
   )
+
+  useEffect(() => {
+    if (!user) return
+    const row = users.find((u) => u.id === user.id)
+    if (!row) return
+    const sites = userSitesList(row)
+    const site = sites[0] ?? normalizeUserSite(row.site)
+    const sameSites =
+      sites.length === (user.sites?.length ?? 0) &&
+      sites.every((s) => user.sites?.includes(s))
+    if (
+      row.name === user.name &&
+      row.email === user.email &&
+      site === user.site &&
+      sameSites
+    ) {
+      return
+    }
+    const next: AuthUser = {
+      ...user,
+      name: row.name,
+      email: row.email,
+      site,
+      sites,
+    }
+    setUser(next)
+    void saveAuthSession(next)
+  }, [users, user])
 
   const logout = useCallback(async () => {
     await saveAuthSession(null)
@@ -155,7 +192,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user) throw new Error('Not signed in.')
       const name = input.name.trim()
       const email = input.email.trim().toLowerCase()
-      const site = input.site.trim() || DEFAULT_USER_SITE
       if (!name || !email) {
         throw new Error('Name and email are required.')
       }
@@ -166,14 +202,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await updateUser(user.id, {
         name,
         email,
-        site,
         phone: input.phone?.trim() || undefined,
       })
       const next: AuthUser = {
         ...user,
         name,
         email,
-        site,
       }
       await saveAuthSession(next)
       setUser(next)

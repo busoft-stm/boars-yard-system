@@ -1,7 +1,7 @@
 import {
   REEFER_BRAND_META,
   TELEMETRY_SOURCE_META,
-  deriveTelemetrySource,
+  latestTelemetrySource,
   type ReeferBrand,
   type TelemetrySource,
   type Trailer,
@@ -46,7 +46,7 @@ export function TrailerTelemetryBadges({
   trailer: Trailer
   compact?: boolean
 }) {
-  const source = deriveTelemetrySource(trailer)
+  const source = latestTelemetrySource(trailer)
   return (
     <span className="oem-badge-row">
       {trailer.reeferBrand !== 'none' ? (
