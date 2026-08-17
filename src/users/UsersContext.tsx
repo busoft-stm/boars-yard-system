@@ -11,6 +11,7 @@ import {
   type ManagedUser,
   type UserRole,
   type UserStatus,
+  DEFAULT_USER_SITE,
 } from '../data/users'
 import { formatUsPhone } from '../utils/usFormat'
 import { db } from '../db/yardDb'
@@ -79,7 +80,7 @@ export function UsersProvider({ children }: { children: ReactNode }) {
         email: input.email.trim().toLowerCase(),
         role: input.role,
         status: input.status ?? 'invited',
-        site: input.site.trim() || 'Primary DC',
+        site: input.site.trim() || DEFAULT_USER_SITE,
         lastActive: input.status === 'active' ? 'Just now' : 'Invite pending',
         phone: input.phone?.trim() ? formatUsPhone(input.phone) : undefined,
         password,

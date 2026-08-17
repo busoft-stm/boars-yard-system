@@ -171,6 +171,7 @@ function TelemetryChart({
   samples: TelemetrySample[]
   accent: string
 }) {
+  const [hoverId, setHoverId] = useState<string | null>(null)
   const w = 720
   const h = 260
   const padL = 44
@@ -214,101 +215,166 @@ function TelemetryChart({
   })
 
   const labelEvery = Math.max(1, Math.ceil(samples.length / 7))
+  const hover = coords.find((c) => c.s.id === hoverId) ?? null
+  const hoverDelta =
+    hover?.s.setpoint == null
+      ? null
+      : Math.round((hover.s.actual - hover.s.setpoint) * 10) / 10
+  const bandW =
+    (w - padL - padR) / Math.max(1, samples.length - 1 || 1)
+  const edge =
+    hover == null
+      ? ''
+      : hover.x / w < 0.18
+        ? ' is-left'
+        : hover.x / w > 0.82
+          ? ' is-right'
+          : ''
 
   return (
-    <svg
-      className="telemetry-chart"
-      viewBox={`0 0 ${w} ${h}`}
-      role="img"
-      aria-label="Reefer temperature chart"
-    >
-      <defs>
-        <linearGradient id="telemetryFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={accent} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={accent} stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
+    <div className="telemetry-chart-plot">
+      <svg
+        className="telemetry-chart"
+        viewBox={`0 0 ${w} ${h}`}
+        role="img"
+        aria-label="Reefer temperature chart"
+        onMouseLeave={() => setHoverId(null)}
+      >
+        <defs>
+          <linearGradient id="telemetryFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={accent} stopOpacity="0.28" />
+            <stop offset="100%" stopColor={accent} stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
 
-      {tickVals.map((v) => {
-        const y = padT + (1 - (v - min) / span) * (h - padT - padB)
-        return (
-          <g key={v}>
-            <line
-              x1={padL}
-              x2={w - padR}
-              y1={y}
-              y2={y}
-              stroke="rgba(52,48,43,0.1)"
-              strokeWidth="1"
-            />
+        {tickVals.map((v) => {
+          const y = padT + (1 - (v - min) / span) * (h - padT - padB)
+          return (
+            <g key={v}>
+              <line
+                x1={padL}
+                x2={w - padR}
+                y1={y}
+                y2={y}
+                stroke="rgba(52,48,43,0.1)"
+                strokeWidth="1"
+              />
+              <text
+                x={padL - 8}
+                y={y + 3}
+                textAnchor="end"
+                fill="#6f675e"
+                fontSize="11"
+                fontFamily="Manrope, sans-serif"
+              >
+                {v.toFixed(0)}°
+              </text>
+            </g>
+          )
+        })}
+
+        {spY != null ? (
+          <line
+            x1={padL}
+            x2={w - padR}
+            y1={spY}
+            y2={spY}
+            stroke="#ab965d"
+            strokeWidth="1.5"
+            strokeDasharray="5 4"
+          />
+        ) : null}
+
+        <path d={area} fill="url(#telemetryFill)" />
+        <path
+          d={line}
+          fill="none"
+          stroke={accent}
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {coords.map((c, i) =>
+          i % labelEvery === 0 || i === coords.length - 1 ? (
             <text
-              x={padL - 8}
-              y={y + 3}
-              textAnchor="end"
+              key={`${c.s.id}-l`}
+              x={c.x}
+              y={h - 10}
+              textAnchor="middle"
               fill="#6f675e"
-              fontSize="11"
+              fontSize="10"
               fontFamily="Manrope, sans-serif"
             >
-              {v.toFixed(0)}°
+              {c.s.label}
             </text>
-          </g>
-        )
-      })}
+          ) : null,
+        )}
 
-      {spY != null ? (
-        <line
-          x1={padL}
-          x2={w - padR}
-          y1={spY}
-          y2={spY}
-          stroke="#ab965d"
-          strokeWidth="1.5"
-          strokeDasharray="5 4"
-        />
-      ) : null}
+        {hover ? (
+          <line
+            x1={hover.x}
+            x2={hover.x}
+            y1={padT}
+            y2={h - padB}
+            stroke={accent}
+            strokeOpacity="0.28"
+            strokeWidth="1.5"
+          />
+        ) : null}
 
-      <path d={area} fill="url(#telemetryFill)" />
-      <path
-        d={line}
-        fill="none"
-        stroke={accent}
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      {coords.map((c, i) =>
-        i % labelEvery === 0 || i === coords.length - 1 ? (
-          <text
-            key={`${c.s.id}-l`}
-            x={c.x}
-            y={h - 10}
-            textAnchor="middle"
-            fill="#6f675e"
-            fontSize="10"
-            fontFamily="Manrope, sans-serif"
-          >
-            {c.s.label}
-          </text>
-        ) : null,
-      )}
-
-      {coords.map((c) => (
-        <circle
-          key={c.s.id}
-          cx={c.x}
-          cy={c.y}
-          r="3.5"
-          fill="#fffdf9"
-          stroke={accent}
-          strokeWidth="2"
+        {coords.map((c) => {
+          const active = hoverId === c.s.id
+          return (
+            <g
+              key={c.s.id}
+              opacity={hoverId && !active ? 0.45 : 1}
+              onMouseEnter={() => setHoverId(c.s.id)}
+              onFocus={() => setHoverId(c.s.id)}
+              style={{ cursor: 'pointer' }}
+            >
+              <rect
+                x={c.x - bandW / 2}
+                y={padT}
+                width={Math.max(12, bandW)}
+                height={h - padT - padB}
+                fill="transparent"
+              />
+              <circle
+                cx={c.x}
+                cy={c.y}
+                r={active ? 5.5 : 3.5}
+                fill="#fffdf9"
+                stroke={accent}
+                strokeWidth="2"
+              />
+            </g>
+          )
+        })}
+      </svg>
+      {hover ? (
+        <div
+          className={`dash-chart-tip telemetry-dot-tip${edge}`}
+          style={{
+            left: `${(hover.x / w) * 100}%`,
+            top: `${(hover.y / h) * 100}%`,
+          }}
+          role="tooltip"
         >
-          <title>
-            {formatTableWhen(c.s.at)} · {c.s.actual.toFixed(1)}°F
-          </title>
-        </circle>
-      ))}
-    </svg>
+          <strong>{formatTableWhen(hover.s.at)}</strong>
+          <span>Actual {formatTemp(hover.s.actual)}</span>
+          {hover.s.setpoint != null ? (
+            <span>Setpoint {hover.s.setpoint}°F</span>
+          ) : null}
+          {hoverDelta != null ? (
+            <span>
+              Δ {hoverDelta > 0 ? '+' : ''}
+              {hoverDelta.toFixed(1)}°F
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   )
 }
 

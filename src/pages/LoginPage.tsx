@@ -37,15 +37,14 @@ export function LoginPage() {
           <p className="login-kicker">Since 1905</p>
           <h1>Boar’s Head</h1>
           <p className="login-tagline">
-            Smart Yard Management — refrigerated trailer visibility, gate
-            operations, and exception-driven walks across the distribution
-            network.
+            Smart Yard Management — yard occupancy, reefer temperature,
+            gate check-in, and a QA exception playbook.
           </p>
           <ul className="login-points">
-            <li>Live yard & dock occupancy</li>
+            <li>Live yard occupancy</li>
             <li>Reefer temperature monitoring</li>
             <li>Gate check-in & slot assignment</li>
-            <li>Priority walk for Ops & QA</li>
+            <li>Exception playbook for Ops & QA</li>
           </ul>
         </div>
       </aside>

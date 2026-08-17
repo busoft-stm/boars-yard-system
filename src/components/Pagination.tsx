@@ -78,6 +78,7 @@ type PaginationProps = {
   totalPages: number
   rangeStart: number
   rangeEnd: number
+  filtersActive?: boolean
 }
 
 export function Pagination({
@@ -89,8 +90,9 @@ export function Pagination({
   totalPages,
   rangeStart,
   rangeEnd,
+  filtersActive = false,
 }: PaginationProps) {
-  if (total === 0) return null
+  if (total === 0 && !filtersActive) return null
 
   const pages = pageNumbers(page, totalPages)
 
@@ -98,80 +100,86 @@ export function Pagination({
     <div className="table-pagination">
       <div className="table-pagination-left">
         <span className="table-pagination-meta">
-          Showing {rangeStart}–{rangeEnd} of {total}
+          {total === 0
+            ? 'No matching rows'
+            : `Showing ${rangeStart}–${rangeEnd} of ${total}`}
         </span>
-        <label className="table-pagination-size">
-          <span>Rows per page</span>
-          <select
-            className="select pagination-size-select"
-            value={pageSize}
-            onChange={(e) => setPageSize(Number(e.target.value))}
-            aria-label="Rows per page"
-          >
-            {PAGE_SIZE_OPTIONS.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
+        {total > 0 ? (
+          <label className="table-pagination-size">
+            <span>Rows per page</span>
+            <select
+              className="select pagination-size-select"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              aria-label="Rows per page"
+            >
+              {PAGE_SIZE_OPTIONS.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
 
-      <div className="table-pagination-controls">
-        <span
-          className={`ui-tip ui-tip-btn${page <= 1 ? ' ui-tip-disabled' : ''}`}
-          data-tooltip={page <= 1 ? 'Already on first page' : 'Previous page'}
-        >
-          <button
-            type="button"
-            className="btn btn-ghost pagination-btn"
-            disabled={page <= 1}
-            aria-label="Previous page"
-            onClick={() => setPage(page - 1)}
+      {total > 0 ? (
+        <div className="table-pagination-controls">
+          <span
+            className={`ui-tip ui-tip-btn${page <= 1 ? ' ui-tip-disabled' : ''}`}
+            data-tooltip={page <= 1 ? 'Already on first page' : 'Previous page'}
           >
-            Previous
-          </button>
-        </span>
+            <button
+              type="button"
+              className="btn btn-ghost pagination-btn"
+              disabled={page <= 1}
+              aria-label="Previous page"
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </button>
+          </span>
 
-        <div className="pagination-numbers" role="group" aria-label="Page numbers">
-          {pages.map((p, i) =>
-            p === 'ellipsis' ? (
-              <span key={`ellipsis-${i}`} className="pagination-ellipsis" aria-hidden>
-                …
-              </span>
-            ) : (
-              <button
-                key={p}
-                type="button"
-                className={`pagination-page-btn ${p === page ? 'active' : ''}`}
-                aria-label={`Go to page ${p}`}
-                title={`Page ${p}`}
-                aria-current={p === page ? 'page' : undefined}
-                onClick={() => setPage(p)}
-              >
-                {p}
-              </button>
-            ),
-          )}
+          <div className="pagination-numbers" role="group" aria-label="Page numbers">
+            {pages.map((p, i) =>
+              p === 'ellipsis' ? (
+                <span key={`ellipsis-${i}`} className="pagination-ellipsis" aria-hidden>
+                  …
+                </span>
+              ) : (
+                <button
+                  key={p}
+                  type="button"
+                  className={`pagination-page-btn ${p === page ? 'active' : ''}`}
+                  aria-label={`Go to page ${p}`}
+                  title={`Page ${p}`}
+                  aria-current={p === page ? 'page' : undefined}
+                  onClick={() => setPage(p)}
+                >
+                  {p}
+                </button>
+              ),
+            )}
+          </div>
+
+          <span
+            className={`ui-tip ui-tip-btn${page >= totalPages ? ' ui-tip-disabled' : ''}`}
+            data-tooltip={
+              page >= totalPages ? 'Already on last page' : 'Next page'
+            }
+          >
+            <button
+              type="button"
+              className="btn btn-ghost pagination-btn"
+              disabled={page >= totalPages}
+              aria-label="Next page"
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </button>
+          </span>
         </div>
-
-        <span
-          className={`ui-tip ui-tip-btn${page >= totalPages ? ' ui-tip-disabled' : ''}`}
-          data-tooltip={
-            page >= totalPages ? 'Already on last page' : 'Next page'
-          }
-        >
-          <button
-            type="button"
-            className="btn btn-ghost pagination-btn"
-            disabled={page >= totalPages}
-            aria-label="Next page"
-            onClick={() => setPage(page + 1)}
-          >
-            Next
-          </button>
-        </span>
-      </div>
+      ) : null}
     </div>
   )
 }

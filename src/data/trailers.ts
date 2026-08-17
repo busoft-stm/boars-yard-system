@@ -52,6 +52,19 @@ export const LIFECYCLE_TRAILER_STATUSES: TrailerStatus[] = [
   'Outbound staged',
 ]
 
+/** Visit statuses shown in the MVP UI — dock queue is later-phase. */
+export const MVP_TRAILER_STATUSES: TrailerStatus[] = [
+  'Departed',
+  'Gate arrived',
+  'In yard',
+  'Outbound staged',
+]
+
+export function mvpYardStatus(status: TrailerStatus): TrailerStatus {
+  if (status === 'Ready to dock' || status === 'At dock') return 'In yard'
+  return status
+}
+
 /** Parking / ops zone code. Built-ins include A–D, Dock, Gate; custom zones allowed. */
 export type Zone = string
 export type ZoneStatus = 'active' | 'disabled'
@@ -195,7 +208,7 @@ export function zoneFromSlotLabel(label: string): Zone {
   if (dash > 0) return label.slice(0, dash)
   return label.charAt(0) || 'Gate'
 }
-export type TrailerType = 'reefer' | 'dry' | 'multi_temp'
+export type TrailerType = 'reefer' | 'dry'
 /** Trailer length in feet — presets plus free-form “Other”. */
 export type TrailerLengthFt = number
 export type ReeferBrand = 'thermo_king' | 'carrier' | 'none'
@@ -214,6 +227,12 @@ export const TELEMETRY_SOURCE_META: Record<TelemetrySource, string> = {
   manual: 'Manual',
 }
 
+/** MVP selectable / filterable sources. Device and Lynx are later-phase. */
+export const MVP_TELEMETRY_SOURCES: TelemetrySource[] = [
+  'thermo_king',
+  'manual',
+]
+
 /** Common NA lengths shown in the length picker. */
 export const TRAILER_LENGTH_PRESETS = [28, 40, 45, 48, 53] as const
 
@@ -230,7 +249,6 @@ export function lengthToPreset(lengthFt: number): TrailerLengthPreset {
 export const TRAILER_TYPE_META: Record<TrailerType, string> = {
   reefer: 'Reefer',
   dry: 'Dry',
-  multi_temp: 'Multi-temp',
 }
 
 export const REEFER_BRAND_META: Record<ReeferBrand, string> = {
@@ -267,6 +285,8 @@ export interface Trailer {
   oemUnitId?: string
   /** Demo: relative label for last OEM poll (e.g. "48 sec ago"). */
   oemLastSync?: string
+  /** Demo: last Oracle OTM identity pull. */
+  otmLastSync?: string
   /** Master: default setpoint range (°F) for this asset */
   defaultSetpointMin: number | null
   defaultSetpointMax: number | null
@@ -377,14 +397,33 @@ export function defaultOemUnitId(
   return undefined
 }
 
+/** Next Smart Yard trailer number (BH-#####), unique against existing rows. */
+export function nextSmartYardTrailerNumber(
+  existing: Pick<Trailer, 'number'>[],
+): string {
+  const used = new Set(existing.map((t) => t.number.trim().toUpperCase()))
+  let max = 10000
+  for (const t of existing) {
+    const n = parseInt(t.number.replace(/\D/g, ''), 10)
+    if (!Number.isNaN(n) && n > max) max = n
+  }
+  let next = max + 1
+  let candidate = `BH-${next}`
+  while (used.has(candidate)) {
+    next += 1
+    candidate = `BH-${next}`
+  }
+  return candidate
+}
+
 export function deriveTelemetrySource(
   t: Pick<Trailer, 'telemetry' | 'reeferBrand' | 'telemetrySource'>,
 ): TelemetrySource {
-  if (t.telemetrySource) return t.telemetrySource
+  const stored = t.telemetrySource === 'thermo_king' ? 'thermo_king' : undefined
+  if (stored) return stored
   if (!t.telemetry) return 'manual'
   if (t.reeferBrand === 'thermo_king') return 'thermo_king'
-  if (t.reeferBrand === 'carrier') return 'carrier_lynx'
-  return 'device'
+  return 'manual'
 }
 
 export function isThermoKingConnected(t: Trailer) {
@@ -427,7 +466,7 @@ export function expandSetpointToRange(value: number): {
 /** Fill master fields for older IndexedDB / partial rows. */
 export function withMasterDefaults(t: Trailer): Trailer {
   const telemetry = t.telemetry
-  const trailerType = t.trailerType ?? 'reefer'
+  const trailerType: TrailerType = t.trailerType === 'dry' ? 'dry' : 'reefer'
   const reeferBrand =
     t.reeferBrand ??
     (telemetry
@@ -459,7 +498,7 @@ export function withMasterDefaults(t: Trailer): Trailer {
     t.oemUnitId ?? defaultOemUnitId({ number: t.number, reeferBrand })
   const oemLastSync =
     t.oemLastSync ??
-    (telemetrySource === 'thermo_king' || telemetrySource === 'carrier_lynx'
+    (telemetrySource === 'thermo_king'
       ? telemetry
         ? '48 sec ago'
         : undefined
@@ -469,7 +508,7 @@ export function withMasterDefaults(t: Trailer): Trailer {
   const legacyDefaultSetpoint =
     typeof (t as { defaultSetpoint?: number | null }).defaultSetpoint ===
     'number'
-      ? (t as { defaultSetpoint: number }).defaultSetpoint
+      ? (t as unknown as { defaultSetpoint: number }).defaultSetpoint
       : null
 
   let defaultSetpointMin =
@@ -538,9 +577,9 @@ export function canStageOutboundFromYard(
   t: Pick<Trailer, 'status' | 'opsHold' | 'dockRequired' | 'recordStatus'>,
 ) {
   if ((t.recordStatus ?? 'active') !== 'active') return false
-  if (trailerNeedsDock(t)) return false
   if (trailerHasOpsHold(t)) return false
-  return t.status === 'In yard' || t.status === 'Gate arrived'
+  const status = mvpYardStatus(t.status)
+  return status === 'In yard' || status === 'Gate arrived'
 }
 
 export function trailerHasOpsHold(t: Pick<Trailer, 'opsHold' | 'status'>) {
@@ -551,7 +590,16 @@ export function trailerHasOpsHold(t: Pick<Trailer, 'opsHold' | 'status'>) {
 export function displayYardStatus(t: Pick<Trailer, 'status' | 'opsHold'>) {
   if (t.opsHold === 'qa') return 'QA hold'
   if (t.opsHold === 'yard') return 'Yard hold'
-  return t.status
+  return mvpYardStatus(t.status)
+}
+
+export function trailerLocationLabel(
+  t: Pick<Trailer, 'status' | 'slot'>,
+): string {
+  if (mvpYardStatus(t.status) === 'Departed') return 'Off site'
+  if (t.slot) return t.slot
+  if (t.status === 'Gate arrived') return 'Gate'
+  return 'In yard'
 }
 
 export const trailers: Trailer[] = [

@@ -63,7 +63,6 @@ export function GateCheckInModal({
   const [forceDevice, setForceDevice] = useState(false)
   const [actualTemp, setActualTemp] = useState('')
   const [slot, setSlot] = useState('')
-  const [dockRequired, setDockRequired] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -82,7 +81,6 @@ export function GateCheckInModal({
     setForceDevice(false)
     setActualTemp('')
     setSlot('')
-    setDockRequired(true)
     setError('')
   }, [open, inboundLanes, initialTrailerId, checkInEligible])
 
@@ -102,9 +100,7 @@ export function GateCheckInModal({
   )
 
   const needsTemp =
-    selected?.trailerType === 'reefer' ||
-    selected?.trailerType === 'multi_temp' ||
-    !!selected?.telemetry
+    selected?.trailerType === 'reefer' || !!selected?.telemetry
 
   const parkingSlots = useMemo(
     () => availableParkingSlots.slice(0, 80),
@@ -164,7 +160,7 @@ export function GateCheckInModal({
         lane,
         slot: slot || undefined,
         actualTemp: tempNum,
-        dockRequired,
+        dockRequired: false,
       })
 
       const location = slot || result.slot || 'Gate'
@@ -435,25 +431,6 @@ export function GateCheckInModal({
                   ))}
                 </select>
               </label>
-            </div>
-
-            <div className="form-section">
-              <div className="eyebrow">6. Visit workflow</div>
-              <label className="check-row" style={{ marginTop: '0.35rem' }}>
-                <input
-                  type="checkbox"
-                  checked={dockRequired}
-                  onChange={(e) => setDockRequired(e.target.checked)}
-                />
-                <span>
-                  Dock required — load/unload at a door before departure
-                </span>
-              </label>
-              <p className="trailer-meta" style={{ margin: '0.45rem 0 0' }}>
-                {dockRequired
-                  ? 'Follows Ready to dock → Door → Outbound → Gate exit.'
-                  : 'Skips dock — after yard parking, stage for departure then Gate exit.'}
-              </p>
             </div>
 
             {selected ? (

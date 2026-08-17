@@ -1,0 +1,136 @@
+SMART YARD — CURRENT MOCK (MVP-SHAPED)
+======================================
+
+Product: Boar's Head Smart Yard mock (yard-temp-mock)
+Login:   alex.rivera@boarshead.com / yard-demo
+Story:   BH-4412 (excursion + reefer alarm + TracKing)
+
+Demo data only. Thermo King and OTM sync are simulated, not live APIs.
+OTM sync refreshes trailer identity (number, carrier, ownership, type).
+Appointment sync is later. TracKing is the primary reefer feed.
+
+
+AUTH & USERS
+------------
+- Login with role-based navigation
+- Roles in the demo UI: Platform Admin, Site Lead (optional), Yard Ops,
+  QA, Gate Clerk
+- Executive / read-only is not offered when creating users (seeded
+  account may still exist)
+- Users (admin): add, edit, disable/enable, change password
+  (email and role are fixed after create; site is not shown)
+
+
+NAV (MVP PAGES)
+---------------
+- Dashboard, Users (admin), Yards, Trailers, Trailer Devices, Gates,
+  Movements, Cold Chain, Exceptions, Integrations (admin)
+- Later-phase pages stay in the app by URL only: Docks,
+  Infrastructure, Analytics, Reports, Insights, Architecture, Mobile
+
+
+TRAILERS
+--------
+- Fleet register (on site and off site)
+- Register / edit: Smart Yard assigns trailer number (read-only). Ownership,
+  carrier, type (Dry / Reefer), length, product, seal, reefer brand
+- Thermo King unit ID
+- Default setpoint range (slider + Chilled / Frozen / Cool presets)
+- Telemetry source: TracKing / manual
+- Connected to TracKing
+- Sync from OTM (simulated identity refresh)
+- Check-in, assign slot, update yard status
+- Trailer detail: temp vs range, OEM feed, mapped device
+
+
+TRAILER DEVICES
+---------------
+- Inventory
+- Assign / unassign at gate or from Devices
+
+
+YARDS
+-----
+- Zone / slot map (occupancy + temperature tone)
+- Add zones and parking slots
+- Assign / move trailer on a slot
+- Dock doors, dock required, and dock queue are hidden (later phase)
+- BLE parking recommendation is not auto-run in this demo
+
+
+GATES
+-----
+- Lane config (in / out / both)
+- Live gate queue
+- Check-in: seal, lane, assign device, optional slot
+- Gate exit (unassign device)
+- Check-in uses the local trailer register (OTM-backed identity), not
+  an appointment list
+- Geofence device-recovery banner is hidden
+
+
+MOVEMENTS
+---------
+- Gate, slot, and hold event log
+- Column filters and trailer jump
+
+
+COLD CHAIN
+----------
+- Board: actual temp, setpoint range, fuel, alarms, source, last update
+- Status: In range / Warming / Excursion / No signal
+- KPIs and filters
+- Sync TracKing (demo)
+
+
+INTEGRATIONS
+------------
+- Thermo King TracKing (primary)
+- Oracle OTM (trailer identity; appointments later)
+- Carrier Lynx hidden (later phase)
+- Connection status, last sync, logs, Sync now
+
+
+EXCEPTIONS
+----------
+- Auto issues: excursion, warming, reefer alarm (TracKing), low fuel,
+  stale feed
+- Playbook: assign, inspect, resolve (with SLA)
+- QA hold
+
+
+DASHBOARD
+---------
+- Site counts: on site, occupancy, temp excursions, open exceptions,
+  low fuel (below 25%)
+- Cold Chain status: In range / Warming / Excursion / No signal
+- TracKing connected count, reefer alarms, QA holds
+- Open exceptions with owner, SLA minutes, and playbook status
+- Exception ownership: unassigned, overdue / missed response, assigned
+- Needs attention: excursion, warming, no signal, alarm, hold, low fuel
+- Gate activity
+- Jumps: Yards, Cold Chain, Exceptions, Gates
+- No Priority walk KPI — QA assignment on Exceptions is the work queue
+- Dock / geofence / device-coverage KPIs removed from the demo home
+
+
+VISIT FLOW COVERED
+------------------
+Register / OTM identity sync
+  -> map Thermo King
+  -> gate in
+  -> map device
+  -> park
+  -> Cold Chain / exceptions
+  -> gate out
+
+
+NOT IN THE DEMO UI (LATER PHASE — URL ONLY)
+-------------------------------------------
+- Full dock workflow (page stays URL-only)
+- Carrier Lynx Fleet (integration, telemetry source, OEM feed)
+- Mobile app (including Priority walk)
+- Reports / Analytics / Insights
+- Infrastructure map
+- Executive role as a must
+- Appointment sync from OTM

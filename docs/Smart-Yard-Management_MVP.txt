@@ -1,0 +1,369 @@
+SMART YARD — MVP FEATURE LIST (8 SLIDES)
+========================================
+
+Source: yard-temp-mock/docs/Smart-Yard-Management_MVP_8.pptx
+Boar's Head · Pilot Yard · August 2026 · Confidential
+
+
+SLIDE 1 — TITLE
+===============
+
+BOAR'S HEAD · PILOT YARD
+
+Smart Yard Management
+MVP Feature List
+
+Oracle OTM · Thermo King · One Yard
+
+
+SLIDE 2 — WHY THIS RELEASE
+==========================
+
+Why this release
+
+- Pilot yard first — temperature monitoring is the primary MVP requirement.
+- Smart Yard does not replace Oracle OTM. OTM stays the source for
+  transportation identity; sync trailer details first, appointments later.
+- Thermo King TracKing is proposed for reefer health. Validate hardware,
+  active subscription, and API access before go-live.
+- Demo uses simulated sync today. MVP keeps the same screens with real OTM
+  and TracKing feeds.
+- Read-only on the reefer — Smart Yard does not change setpoints or clear
+  alarms.
+- Who owns what: Oracle OTM → Who / When · TracKing → Reefer Health ·
+  Smart Yard → Where / Cold Chain / Exceptions
+
+
+SLIDE 3 — WHO OWNS WHAT
+=======================
+
+Who owns what
+
+Oracle OTM
+----------
+Who / When
+
+- Trailer / carrier identity
+- Appointments (later phase)
+- Shipment references
+- Transportation planning
+
+Used in parallel.
+
+
+Thermo King TracKing
+--------------------
+Reefer Health
+
+- Actual temperature
+- Setpoint
+- Fuel, when available
+- Reefer alarms
+- Last telemetry / report time
+
+Proposed — hardware + active service + integration access.
+Smart Yard pulls data from TracKing directly.
+
+
+Smart Yard
+----------
+Where / What needs attention
+
+- Gate check-in / check-out
+- Yard slot
+- Trailer status
+- Cold Chain status
+- Exceptions
+- QA / Yard Ops workflow
+
+Smart Yard does not command the reefer.
+
+
+SLIDE 4 — WHO DOES WHAT + VISIT
+===============================
+
+Who does what on the yard
+
+Platform Admin
+--------------
+Full site access · Configure & support
+
+- Every Gate, Yard Ops, and QA action
+- Users and roles (Admin-only)
+- OTM and TracKing integration
+- Trailer / TracKing mapping
+
+User flow
+Sign in → Users and roles / setup → Any site page
+→ Monitor temperature → Excursion? → Playbook or full site access
+
+
+Gate
+----
+Check-in & check-out
+
+- Verify OTM trailer identity
+- Capture seal and lane
+- Assign Trailer Device when required
+- Hand off to Yard Ops for parking
+
+User flow
+Sign in → Inbound queue → Match Oracle OTM → Check-in and device
+→ Park now? → Assign slot or handoff Yard Ops → On site
+→ Outbound queue → Gate exit → Departed
+
+
+Yard Ops
+--------
+Move & respond
+
+- Assign / move parking slots
+- Monitor temperature on the lot
+- Support QA during investigation
+- Own low-fuel alerts
+
+User flow
+Sign in → Park and move → Watch temperature
+→ In range? Keep map current · Out of range? Support QA on lot
+→ Low fuel? Fuel exception · Else ready for Gate
+
+
+QA
+--
+Cold Chain owner
+
+- Own temperature monitoring
+- Own temperature exceptions
+- Inspect and apply QA hold
+- Person closes the task
+
+User flow
+Sign in → Monitor temperature → Status?
+→ In range: keep watching
+→ Out of range: auto-exception → Assign and inspect
+→ Product at risk? QA hold → Person resolves
+
+
+Site Lead — Optional
+--------------------
+Oversight & escalation
+
+- Dashboard visibility · Monitor open exceptions · Escalate missed SLAs
+- Handoff: escalate to QA or Yard Ops — whoever owns the open exception
+
+User flow
+Sign in → Dashboard → Exception open?
+→ No: jump to a page
+→ Yes: see QA or Yard Ops → SLA missed? Escalate · Watch until clear
+
+
+A visit in six steps
+
+1. PREPARE — Platform Admin
+   Validate TracKing hardware + subscription
+   Map TracKing unit → Trailer
+   Sync OTM trailer identity
+
+2. ARRIVE — Gate
+   Trailer arrives · identity verification
+   Gate check-in · Seal / lane
+   Assign Trailer Device if required
+   Hand off → Yard Ops
+
+3. PARK — Yard Ops
+   Assign / confirm yard slot
+   Trailer becomes In Yard
+
+4. MONITOR — QA + Yard Ops
+   TracKing sync · Actual vs setpoint
+   Fuel · Reefer alarms · Freshness
+   QA owns board · Yard Ops on lot
+
+5. EXCEPTION — QA / Yard Ops
+   Temperature → QA (Yard Ops on lot)
+   Reefer alarm → QA
+   Fuel → Yard Ops
+   No Signal → QA / Admin
+   QA hold if product at risk
+
+6. DEPART — Gate
+   Recover / unassign device if used
+   Gate exit · Optional OTM gate-out
+   Trailer → Off Site
+
+
+SLIDE 5 — TracKing READINESS
+============================
+
+TracKing READINESS
+
+A trailer is TracKing-ready only when all three are confirmed:
+
+1. HARDWARE
+   Compatible TracKing telematics hardware installed
+
+2. SUBSCRIPTION
+   Active TracKing service with data plan
+
+3. INTEGRATION ACCESS
+   Thermo King web-service / API access available
+
+                  TRACKING CONNECTED
+   Live reefer telemetry is available in Smart Yard for the mapped trailer.
+
+If not ready
+
+Hardware missing
+→ Approved TracKing retrofit or use an approved alternative telemetry source.
+
+Subscription inactive
+→ Activate / renew TracKing service.
+
+API access unavailable
+→ Thermo King / IT onboarding for read-only web-service access.
+
+Trailer Device: a yard-assigned device can provide RFID / GPS / temperature
+when supported, but it does not replace TracKing as the primary reefer
+telemetry source when TracKing is available.
+
+
+SLIDE 6 — EXCEPTIONS
+====================
+
+TracKing → Smart Yard Exception Automation
+
+TracKing
+   ↓
+Poll / Sync
+   ↓
+Normalize telemetry
+   ↓
+Evaluate temperature · setpoint · alarm · fuel · freshness
+   ↓
+Cold Chain Status → Exception
+
+
+Condition             Exception          SLA       Owner
+----------------------------------------------------------------
+Excursion             Temperature        15 min    QA · Yard Ops on lot
+Warming               Temperature        45 min    QA · Yard Ops on lot
+Reefer alarm          Reefer             15 min    QA
+Fuel < 25%            Low Fuel           60 min    Yard Ops
+Stale / No Signal     Telemetry          45 min    QA / Admin
+
+
+Playbook: Notified → Assign → Inspect → Resolve → Resume.
+QA hold if product is at risk.
+
+Automation creates, tags and notifies.
+
+It does NOT:
+
+- Change reefer setpoint
+- Clear reefer alarm
+- Automatically close QA exceptions
+
+
+SLIDE 7 — SUCCESS + NEXT
+========================
+
+When is the MVP successful?
+
+INTEGRATION
+- Pilot candidate trailers identified
+- TracKing hardware validated · subscriptions confirmed
+- API / web-service access established
+- TracKing units mapped to trailers
+
+OPERATIONS
+- OTM trailer identity visible at Gate
+- Check-in against OTM identity
+- Trailer assigned to yard slot
+- Gate exit completed · optional OTM gate-out
+
+COLD CHAIN
+- Actual temperature from TracKing (target poll 5–15 min)
+- Setpoint available · freshness visible
+- Reefer alarms visible · fuel where supported
+
+EXCEPTIONS
+- Excursion · reefer alarm · low fuel · stale feed create exceptions
+- QA can inspect, hold and resolve
+- Person closes task — not auto-closed on green feed
+
+GOVERNANCE
+Oracle OTM remains the planning System of Record.
+Thermo King TracKing remains the reefer telemetry System of Record.
+Smart Yard manages yard operations, Cold Chain status and exceptions.
+
+
+Planned for later phases
+
+- Carrier Lynx production feed · Additional telematics providers
+- Full dock workflow · BLE / GPS yard positioning
+- Mobile app · Reports / Analytics / Insights
+- Remote reefer setpoint · Remote alarm control
+- Multi-yard / multi-DC · Executive / read-only role
+- Device lifecycle · Infrastructure map · Movements log
+- Replace OTM appointment UI
+
+Do not replace Oracle OTM.
+
+
+Pilot — next steps
+
+1. Identify candidate Thermo King trailers
+2. Validate hardware + subscription
+3. Obtain TracKing read-only integration access
+4. Map TracKing units to Smart Yard trailers
+5. Validate temperature data with QA
+6. Run operational pilot
+
+Until TracKing access is confirmed, the mock remains the demo.
+
+
+SLIDE 8 — KEY TAKEAWAYS
+=======================
+
+Key takeaways
+
+01  Temperature first
+    Pilot yard. Cold Chain is the primary MVP requirement.
+
+02  Do not replace Oracle OTM
+    OTM stays identity / planning. Sync trailer details first;
+    appointments later.
+
+03  TracKing for reefer health
+    Modem + live subscription + API access. Smart Yard pulls data
+    directly. Read-only.
+
+04  Roles stay clear
+    QA owns temperature. Yard Ops owns fuel and on-lot support.
+    Gate owns in/out. Admin has full access.
+
+05  A person closes exceptions
+    Automation creates and notifies. It does not change setpoint,
+    clear alarms, or auto-close.
+
+06  Confirm TracKing, then pilot
+    Until read-only access is in hand, the mock remains the demo.
+
+
+Visit principle
+
+Register / OTM Sync
+        ↓
+Map Thermo King
+        ↓
+Gate In
+        ↓
+Park
+        ↓
+TracKing Sync
+        ↓
+Cold Chain
+        ↓
+Exception if Needed
+        ↓
+Gate Out

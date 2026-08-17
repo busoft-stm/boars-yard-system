@@ -1,8 +1,13 @@
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { SITE } from '../data/trailers'
+import {
+  SITE,
+  isThermoKingConnected,
+  trailerHasOpsHold,
+  displayYardStatus,
+  trailerLocationLabel,
+} from '../data/trailers'
 import { OwnBadge, StatusBadge, formatTemp } from '../components/Badges'
-import { useSmartYard } from '../smart/SmartYardContext'
 import { useYard } from '../yard/YardContext'
 import {
   MiniBarChart,
@@ -10,30 +15,42 @@ import {
   MiniPieChart,
 } from '../components/DashCharts'
 import { OpsKpiCard } from '../components/OpsKpiCard'
-import { useExceptions } from '../exceptions/ExceptionsContext'
-import { useGeofence } from '../geofence/GeofenceContext'
-import { trailerHasOpsHold } from '../data/trailers'
-import { SMART_ALERT_LABELS } from '../data/smartEnterprise'
+import {
+  useExceptions,
+  type ExceptionRow,
+} from '../exceptions/ExceptionsContext'
+import { PLAYBOOK_DEFS, type PlaybookKind } from '../exceptions/playbooks'
+
+function defaultOwner(playbook: PlaybookKind) {
+  const def = PLAYBOOK_DEFS[playbook]
+  if (def.preferQaRole) return 'QA'
+  if (playbook === 'fuel') return 'Yard Ops'
+  if (playbook === 'device_offline') return 'QA / Admin'
+  return 'Yard Ops'
+}
+
+function slaTone(
+  row: ExceptionRow,
+): 'critical' | 'warn' | 'info' {
+  if (!row.assigneeId && row.severity === 'critical') return 'critical'
+  if (!row.assigneeId) return 'warn'
+  if (row.status === 'inspecting') return 'warn'
+  return 'info'
+}
+
+function slaLabel(row: ExceptionRow) {
+  if (!row.assigneeId && row.severity === 'critical') {
+    return `Overdue risk · ${row.slaMin}m`
+  }
+  if (!row.assigneeId) return `Unassigned · ${row.slaMin}m`
+  if (row.status === 'inspecting') return `Inspecting · ${row.slaMin}m`
+  return `${row.assignee} · ${row.slaMin}m SLA`
+}
 
 export function CommandCenter() {
   const navigate = useNavigate()
-  const { trailers, movements, gateEvents, metrics: m } = useYard()
-  const { kpis, smartAlerts } = useSmartYard()
+  const { trailers, gateEvents, metrics: m, getTrailer } = useYard()
   const { rows: exceptionRows } = useExceptions()
-  const { pendingRecovery, unacknowledged } = useGeofence()
-
-  const topSmartAlerts = smartAlerts.slice(0, 4)
-
-  const hot = trailers
-    .filter(
-      (t) =>
-        t.tempStatus === 'critical' ||
-        t.tempStatus === 'warn' ||
-        trailerHasOpsHold(t),
-    )
-    .slice(0, 5)
-  const recentMoves = movements.slice(0, 5)
-  const liveGate = gateEvents.filter((g) => g.status !== 'cleared')
 
   const onSiteTrailers = useMemo(
     () =>
@@ -42,6 +59,78 @@ export function CommandCenter() {
       ),
     [trailers],
   )
+
+  const mvpStats = useMemo(() => {
+    const inRange = onSiteTrailers.filter((t) => t.tempStatus === 'ok').length
+    const warming = onSiteTrailers.filter((t) => t.tempStatus === 'warn').length
+    const excursion = onSiteTrailers.filter(
+      (t) => t.tempStatus === 'critical',
+    ).length
+    const noSignal = onSiteTrailers.filter(
+      (t) => t.tempStatus === 'offline',
+    ).length
+    const reeferAlarms = onSiteTrailers.filter((t) => t.reeferAlarm).length
+    const qaHolds = onSiteTrailers.filter(
+      (t) => t.opsHold === 'qa' || t.status === 'QA hold',
+    ).length
+    const trackingConnected = onSiteTrailers.filter(isThermoKingConnected).length
+    const lowFuel = onSiteTrailers.filter(
+      (t) => t.fuelPct != null && t.fuelPct < 25,
+    ).length
+    return {
+      inRange,
+      warming,
+      excursion,
+      noSignal,
+      reeferAlarms,
+      qaHolds,
+      trackingConnected,
+      lowFuel,
+    }
+  }, [onSiteTrailers])
+
+  const openExceptionRows = useMemo(
+    () =>
+      exceptionRows
+        .filter((r) => r.status !== 'resolved')
+        .sort((a, b) => {
+          const sev = { critical: 0, warn: 1, offline: 2 }
+          const unassigned = Number(Boolean(a.assigneeId)) - Number(Boolean(b.assigneeId))
+          if (unassigned !== 0) return unassigned
+          return sev[a.severity] - sev[b.severity]
+        }),
+    [exceptionRows],
+  )
+
+  const slaSummary = useMemo(() => {
+    const unassigned = openExceptionRows.filter((r) => !r.assigneeId)
+    const overdue = unassigned.filter((r) => r.severity === 'critical')
+    const assigned = openExceptionRows.filter((r) => r.assigneeId)
+    const byOwner = new Map<string, number>()
+    for (const row of assigned) {
+      const name = row.assignee ?? 'Assigned'
+      byOwner.set(name, (byOwner.get(name) ?? 0) + 1)
+    }
+    return { unassigned, overdue, assigned, byOwner }
+  }, [openExceptionRows])
+
+  const hot = useMemo(
+    () =>
+      onSiteTrailers
+        .filter(
+          (t) =>
+            t.tempStatus === 'critical' ||
+            t.tempStatus === 'warn' ||
+            t.tempStatus === 'offline' ||
+            t.reeferAlarm ||
+            trailerHasOpsHold(t) ||
+            (t.fuelPct != null && t.fuelPct < 25),
+        )
+        .slice(0, 6),
+    [onSiteTrailers],
+  )
+
+  const liveGate = gateEvents.filter((g) => g.status !== 'cleared')
 
   const zoneBarData = useMemo(
     () =>
@@ -55,19 +144,15 @@ export function CommandCenter() {
     [m.byZone],
   )
 
-  const tempPieSlices = useMemo(() => {
-    const counts = { ok: 0, warn: 0, critical: 0, offline: 0 }
-    for (const t of onSiteTrailers) {
-      if (t.tempStatus in counts) counts[t.tempStatus as keyof typeof counts] += 1
-      else counts.offline += 1
-    }
-    return [
-      { label: 'OK', value: counts.ok, color: '#42683d' },
-      { label: 'Warm', value: counts.warn, color: '#ab965d' },
-      { label: 'Critical', value: counts.critical, color: '#a6192e' },
-      { label: 'Offline', value: counts.offline, color: '#6b645a' },
-    ]
-  }, [onSiteTrailers])
+  const tempPieSlices = useMemo(
+    () => [
+      { label: 'In range', value: mvpStats.inRange, color: '#42683d' },
+      { label: 'Warming', value: mvpStats.warming, color: '#ab965d' },
+      { label: 'Excursion', value: mvpStats.excursion, color: '#a6192e' },
+      { label: 'No signal', value: mvpStats.noSignal, color: '#6b645a' },
+    ],
+    [mvpStats],
+  )
 
   const gateFlowLine = useMemo(() => {
     const hours = ['6a', '8a', '10a', '12p', '2p', '4p']
@@ -136,24 +221,24 @@ export function CommandCenter() {
     return { primary, extra }
   }, [m.byZone])
 
-  const lowFuelCount = useMemo(
-    () =>
-      onSiteTrailers.filter((t) => t.fuelPct != null && t.fuelPct < 25).length,
-    [onSiteTrailers],
-  )
-
-  const openExceptions = useMemo(
-    () => exceptionRows.filter((r) => r.status !== 'resolved').length,
-    [exceptionRows],
-  )
-
-  const recoveryCount = pendingRecovery.length
-  const geofenceOpen = unacknowledged.length
-
   function zoneBarTone(zone: string, index: number) {
     if (zone === 'A' || zone === 'B') return 'maroon'
     if (zone === 'C' || zone === 'D') return 'olive'
     return index % 2 === 0 ? 'maroon' : 'olive'
+  }
+
+  function zoneTip(z: { zone: string; used: number; total: number }) {
+    const pct = Math.round((z.used / Math.max(1, z.total)) * 100)
+    return `Zone ${z.zone} · ${z.used} of ${z.total} slots (${pct}%)`
+  }
+
+  function attentionDetail(t: (typeof onSiteTrailers)[number]) {
+    const bits: string[] = [displayYardStatus(t), trailerLocationLabel(t)]
+    if (t.tempStatus !== 'na') bits.push(formatTemp(t.actual))
+    if (t.reeferAlarm) bits.push('Reefer alarm')
+    if (t.fuelPct != null && t.fuelPct < 25) bits.push(`Fuel ${t.fuelPct}%`)
+    if (t.tempStatus === 'offline') bits.push('No signal')
+    return bits.join(' · ')
   }
 
   return (
@@ -163,9 +248,9 @@ export function CommandCenter() {
           <div className="eyebrow">{SITE.name}</div>
           <h1>Dashboard</h1>
           <p>
-            Live site overview — occupancy, docks, gate flow, cold chain, smart
-            devices, and open exceptions — with shortcuts to what needs
-            attention.
+            Review site occupancy, Cold Chain status, and open exceptions.
+            See who owns each task and the SLA, then jump to the page that
+            does the work.
           </p>
         </div>
         <div className="meta-chip">
@@ -174,58 +259,98 @@ export function CommandCenter() {
         </div>
       </div>
 
-      {recoveryCount > 0 ? (
-        <div className="panel ble-recommend-banner" role="status">
-          <div>
-            <div className="eyebrow">Geofence · device recovery</div>
-            <strong>
-              {pendingRecovery[0]!.trailerNumber}
-              {pendingRecovery[0]!.deviceId
-                ? ` · ${pendingRecovery[0]!.deviceId}`
-                : ''}
-              {recoveryCount > 1 ? ` · +${recoveryCount - 1}` : ''}
-            </strong>
-            <p className="trailer-meta" style={{ margin: '0.25rem 0 0' }}>
-              Left yard perimeter with an assigned Trailer Device
-            </p>
-          </div>
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => navigate('/gate')}
-            >
-              Recover at Gate
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       <div className="ops-kpi-grid ops-kpi-grid-5">
         <OpsKpiCard
           label="On site"
           value={m.onSite}
-          note={`${m.parked} parked · ${m.atDock} at dock`}
+          note={`${m.parked} parked · ${m.capacity} slots`}
+          onClick={() => navigate('/trailers')}
         />
         <OpsKpiCard
           label="Yard occupancy"
           value={`${m.occupancy}%`}
-          note={`${m.parked} / ${m.capacity} slots`}
+          note="Open Yards for zone / slot map"
+          onClick={() => navigate('/yards')}
         />
         <OpsKpiCard
-          label="Open dock doors"
-          value={`${m.openDocks}/${m.totalDocks}`}
-          note={`${m.readyDock} ready to dock`}
+          label="Temp excursions"
+          value={mvpStats.excursion}
+          note={`${mvpStats.warming} warming · QA owns temp`}
+          alert={mvpStats.excursion > 0}
+          onClick={() => navigate('/temperature')}
         />
         <OpsKpiCard
-          label="Holds & dwell"
-          value={m.holds + m.longDwell}
-          note={`${m.holds} holds · ${m.longDwell} >12h`}
+          label="Open exceptions"
+          value={openExceptionRows.length}
+          note={
+            slaSummary.overdue.length
+              ? `${slaSummary.overdue.length} overdue risk · assign owner`
+              : slaSummary.unassigned.length
+                ? `${slaSummary.unassigned.length} unassigned`
+                : 'Playbook in progress'
+          }
+          alert={openExceptionRows.length > 0}
+          onClick={() => navigate('/exceptions')}
         />
         <OpsKpiCard
-          label="Priority walk"
-          value={m.walkCount}
-          note={`of ${m.onSite} trailers`}
+          label="Low fuel"
+          value={mvpStats.lowFuel}
+          note="Below 25% · Yard Ops owns fuel"
+          alert={mvpStats.lowFuel > 0}
+          onClick={() => navigate('/exceptions')}
+        />
+      </div>
+
+      <div className="ops-section-head">
+        <h3>Cold Chain status · TracKing</h3>
+        <Link to="/temperature">Open Cold Chain</Link>
+      </div>
+      <div className="ops-kpi-grid ops-kpi-grid-coverage">
+        <OpsKpiCard
+          className="compact"
+          label="In range"
+          value={mvpStats.inRange}
+          note="Actual vs setpoint"
+          onClick={() => navigate('/temperature')}
+        />
+        <OpsKpiCard
+          className="compact"
+          label="Warming"
+          value={mvpStats.warming}
+          note="SLA 45 min · QA"
+          warn={mvpStats.warming > 0}
+          onClick={() => navigate('/exceptions')}
+        />
+        <OpsKpiCard
+          className="compact"
+          label="No signal"
+          value={mvpStats.noSignal}
+          note="Stale feed · QA / Admin"
+          warn={mvpStats.noSignal > 0}
+          onClick={() => navigate('/exceptions')}
+        />
+        <OpsKpiCard
+          className="compact"
+          label="Reefer alarms"
+          value={mvpStats.reeferAlarms}
+          note="SLA 15 min · QA"
+          alert={mvpStats.reeferAlarms > 0}
+          onClick={() => navigate('/exceptions')}
+        />
+        <OpsKpiCard
+          className="compact"
+          label="QA hold"
+          value={mvpStats.qaHolds}
+          note="Product at risk"
+          warn={mvpStats.qaHolds > 0}
+          onClick={() => navigate('/exceptions')}
+        />
+        <OpsKpiCard
+          className="compact"
+          label="TracKing"
+          value={mvpStats.trackingConnected}
+          note="Connected BH reefers"
+          onClick={() => navigate('/temperature')}
         />
       </div>
 
@@ -240,6 +365,7 @@ export function CommandCenter() {
               key={z.zone}
               type="button"
               className="ops-zone-item"
+              data-tooltip={zoneTip(z)}
               onClick={() => navigate('/yards')}
             >
               <div className="ops-zone-item-top">
@@ -270,6 +396,7 @@ export function CommandCenter() {
                   key={z.zone}
                   type="button"
                   className="ops-zone-item"
+                  data-tooltip={zoneTip(z)}
                   onClick={() => navigate('/yards')}
                 >
                   <div className="ops-zone-item-top">
@@ -297,82 +424,10 @@ export function CommandCenter() {
         ) : null}
       </section>
 
-      <div className="ops-kpi-grid ops-kpi-grid-5">
-        <OpsKpiCard
-          label="Temp excursions"
-          value={m.critical}
-          note={`${m.warn} warming trend`}
-          alert={m.critical > 0}
-        />
-        <OpsKpiCard
-          label="Offline devices"
-          value={kpis.offlineDevices}
-          note="Needs swap"
-          alert={kpis.offlineDevices > 0}
-        />
-        <OpsKpiCard
-          label="Low fuel"
-          value={lowFuelCount}
-          note="Below 25% tank"
-          alert={lowFuelCount > 0}
-        />
-        <OpsKpiCard
-          label="Exceptions"
-          value={openExceptions}
-          note="Open · needs action"
-          alert={openExceptions > 0}
-        />
-        <OpsKpiCard
-          label="Geofence events"
-          value={geofenceOpen}
-          note={`${recoveryCount} need device recovery`}
-          alert={recoveryCount > 0}
-        />
-      </div>
-
       <section className="ops-charts-band" style={{ marginTop: '0.75rem' }}>
         <div className="ops-section-head">
-          <h3>Device capability coverage</h3>
-          <Link to="/analytics">Coverage detail</Link>
-        </div>
-        <div className="ops-kpi-grid ops-kpi-grid-coverage">
-          <OpsKpiCard
-            label="GPS coverage"
-            value={`${kpis.gpsCoverage}%`}
-            note="Assigned trailers"
-          />
-          <OpsKpiCard
-            label="BLE coverage"
-            value={`${kpis.bleCoverage}%`}
-            note="Assigned trailers"
-          />
-          <OpsKpiCard
-            label="Temp monitoring"
-            value={`${kpis.temperatureCoverage}%`}
-            note="Cold-chain capable"
-          />
-          <OpsKpiCard
-            label="Fuel monitoring"
-            value={`${kpis.fuelCoverage}%`}
-            note="Fuel capable"
-          />
-          <OpsKpiCard
-            label="RFID coverage"
-            value={`${kpis.rfidCoverage}%`}
-            note="Gate ID capable"
-          />
-          <OpsKpiCard
-            label="Connected devices"
-            value={`${kpis.connectedCoverage}%`}
-            note="LTE/5G capable"
-          />
-        </div>
-      </section>
-
-      <section className="ops-charts-band">
-        <div className="ops-section-head">
           <h3>Operational charts</h3>
-          <Link to="/analytics">Full analytics</Link>
+          <Link to="/temperature">Cold Chain</Link>
         </div>
         <div className="ops-charts-grid">
           <article className="ops-chart-card">
@@ -382,6 +437,7 @@ export function CommandCenter() {
             </div>
             <MiniBarChart
               data={zoneBarData}
+              unit=" parked"
               ariaLabel="Trailers parked by zone"
             />
           </article>
@@ -389,7 +445,7 @@ export function CommandCenter() {
           <article className="ops-chart-card">
             <div className="ops-chart-card-head">
               <h4>Cold-chain status</h4>
-              <span>Pie · on-site mix</span>
+              <span>Pie · In range / Warming / Excursion / No signal</span>
             </div>
             <MiniPieChart
               slices={tempPieSlices}
@@ -405,6 +461,7 @@ export function CommandCenter() {
             </div>
             <MiniLineChart
               data={gateFlowLine}
+              unit=" events"
               ariaLabel="Gate events by hour"
               accent="#730010"
             />
@@ -417,6 +474,7 @@ export function CommandCenter() {
             </div>
             <MiniBarChart
               data={dwellBarData}
+              unit=" trailers"
               ariaLabel="Trailer dwell time distribution"
             />
           </article>
@@ -428,6 +486,7 @@ export function CommandCenter() {
             </div>
             <MiniLineChart
               data={fuelLineData}
+              unit="%"
               ariaLabel="Average reefer fuel trend"
               accent="#8a7449"
             />
@@ -449,46 +508,45 @@ export function CommandCenter() {
 
       <section className="ops-panel">
         <div className="ops-section-head inset">
-          <h3>Smart alerts</h3>
-          <Link to="/devices">All devices</Link>
+          <h3>Open exceptions</h3>
+          <Link to="/exceptions">Playbook queue</Link>
         </div>
         <div className="ops-alert-list">
-          {topSmartAlerts.map((a) => (
-            <Link key={a.id} to={a.href} className="ops-alert-row">
-              <span
-                className={`ops-alert-dot ${
-                  a.severity === 'critical'
-                    ? 'critical'
-                    : a.severity === 'warn'
-                      ? 'warn'
-                      : 'info'
-                }`}
-              />
-              <div className="ops-alert-copy">
-                <strong>
-                  {a.title || SMART_ALERT_LABELS[a.type]}
-                  {a.trailerNumber ? ` · ${a.trailerNumber}` : ''}
-                </strong>
-                <span>
-                  {a.detail} · {a.time}
-                </span>
-              </div>
-              <span
-                className={`ops-alert-badge ${
-                  a.severity === 'critical'
-                    ? 'critical'
-                    : a.severity === 'warn'
-                      ? 'warn'
-                      : 'info'
-                }`}
+          {openExceptionRows.slice(0, 6).map((row) => {
+            const trailer = getTrailer(row.trailerId)
+            const owner = row.assignee ?? `Needs ${defaultOwner(row.playbook)}`
+            return (
+              <Link
+                key={row.id}
+                to="/exceptions"
+                className="ops-alert-row"
               >
-                {a.severity}
-              </span>
-            </Link>
-          ))}
-          {!topSmartAlerts.length ? (
+                <span
+                  className={`ops-alert-dot ${
+                    row.severity === 'critical'
+                      ? 'critical'
+                      : row.severity === 'warn'
+                        ? 'warn'
+                        : 'info'
+                  }`}
+                />
+                <div className="ops-alert-copy">
+                  <strong>
+                    {trailer?.number ?? row.trailerId} · {row.reason}
+                  </strong>
+                  <span>
+                    {owner} · SLA {row.slaMin} min · {row.status}
+                  </span>
+                </div>
+                <span className={`ops-alert-badge ${slaTone(row)}`}>
+                  {slaLabel(row)}
+                </span>
+              </Link>
+            )
+          })}
+          {!openExceptionRows.length ? (
             <div className="empty" style={{ padding: '1rem 1.15rem' }}>
-              No open smart alerts
+              No open exceptions
             </div>
           ) : null}
         </div>
@@ -498,7 +556,7 @@ export function CommandCenter() {
         <section className="ops-panel">
           <div className="ops-section-head inset">
             <h3>Needs attention</h3>
-            <Link to="/exceptions">Exceptions</Link>
+            <Link to="/temperature">Cold Chain</Link>
           </div>
           <div className="ops-feed-list">
             {hot.map((t) => (
@@ -510,9 +568,13 @@ export function CommandCenter() {
               >
                 <span
                   className={`ops-alert-dot ${
-                    t.tempStatus === 'critical' || t.status.includes('hold')
+                    t.tempStatus === 'critical' ||
+                    t.reeferAlarm ||
+                    t.status.includes('hold')
                       ? 'critical'
-                      : t.tempStatus === 'warn'
+                      : t.tempStatus === 'warn' ||
+                          t.tempStatus === 'offline' ||
+                          (t.fuelPct != null && t.fuelPct < 25)
                         ? 'warn'
                         : 'info'
                   }`}
@@ -521,14 +583,16 @@ export function CommandCenter() {
                   <strong>
                     {t.number} <OwnBadge ownership={t.ownership} />
                   </strong>
-                  <span>
-                    {t.status} · {t.slot ?? t.dockDoor ?? 'Gate'} ·{' '}
-                    {formatTemp(t.actual)}
-                  </span>
+                  <span>{attentionDetail(t)}</span>
                 </div>
                 <StatusBadge status={t.tempStatus} />
               </button>
             ))}
+            {!hot.length ? (
+              <div className="empty" style={{ padding: '1rem 1.15rem' }}>
+                No excursion, warming, alarm, hold, or low-fuel units
+              </div>
+            ) : null}
           </div>
         </section>
 
@@ -580,29 +644,74 @@ export function CommandCenter() {
 
         <section className="ops-panel">
           <div className="ops-section-head inset">
-            <h3>Recent movements</h3>
-            <Link to="/movements">Movement log</Link>
+            <h3>Exception ownership & SLA</h3>
+            <Link to="/exceptions">Escalate</Link>
           </div>
           <div className="ops-feed-list">
-            {recentMoves.map((mv) => (
+            <button
+              type="button"
+              className="ops-feed-row"
+              onClick={() => navigate('/exceptions')}
+            >
+              <span
+                className={`ops-alert-dot ${
+                  slaSummary.overdue.length ? 'critical' : 'info'
+                }`}
+              />
+              <div className="ops-alert-copy">
+                <strong>Overdue / missed response</strong>
+                <span>Critical and still unassigned — Site Lead escalates</span>
+              </div>
+              <span
+                className={`ops-alert-badge ${
+                  slaSummary.overdue.length ? 'critical' : 'info'
+                }`}
+              >
+                {slaSummary.overdue.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="ops-feed-row"
+              onClick={() => navigate('/exceptions')}
+            >
+              <span
+                className={`ops-alert-dot ${
+                  slaSummary.unassigned.length ? 'warn' : 'info'
+                }`}
+              />
+              <div className="ops-alert-copy">
+                <strong>Unassigned</strong>
+                <span>QA owns temp / reefer; Yard Ops owns fuel</span>
+              </div>
+              <span
+                className={`ops-alert-badge ${
+                  slaSummary.unassigned.length ? 'warn' : 'info'
+                }`}
+              >
+                {slaSummary.unassigned.length}
+              </span>
+            </button>
+            {Array.from(slaSummary.byOwner.entries()).map(([name, count]) => (
               <button
-                key={mv.id}
+                key={name}
                 type="button"
                 className="ops-feed-row"
-                onClick={() => navigate(`/trailer/${mv.trailerId}`)}
+                onClick={() => navigate('/exceptions')}
               >
                 <span className="ops-alert-dot info" />
                 <div className="ops-alert-copy">
-                  <strong>{mv.trailerNumber}</strong>
-                  <span>
-                    {mv.time} · {mv.from} → {mv.to}
-                  </span>
+                  <strong>{name}</strong>
+                  <span>Assigned · watch SLA until resolve</span>
                 </div>
-                <span className="ops-move-type">
-                  {mv.type.replaceAll('_', ' ')}
-                </span>
+                <span className="ops-alert-badge info">{count}</span>
               </button>
             ))}
+            {!openExceptionRows.length ? (
+              <div className="empty" style={{ padding: '1rem 1.15rem' }}>
+                Queue is clear
+              </div>
+            ) : null}
           </div>
         </section>
       </div>
@@ -619,6 +728,13 @@ export function CommandCenter() {
           <button
             type="button"
             className="btn btn-ghost ops-pilot-secondary"
+            onClick={() => navigate('/temperature')}
+          >
+            Cold Chain
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
             onClick={() => navigate('/exceptions')}
           >
             Exceptions
@@ -626,14 +742,11 @@ export function CommandCenter() {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => navigate('/temperature')}
+            onClick={() => navigate('/gate')}
           >
-            Cold chain board
+            Gates
           </button>
         </div>
-        <p className="ops-pilot-tagline">
-          Operate the yard from exception-driven workflows
-        </p>
       </footer>
     </div>
   )

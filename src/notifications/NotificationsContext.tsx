@@ -61,7 +61,6 @@ function hrefFromMessage(message: string): string {
   ) {
     return '/temperature'
   }
-  if (lower.includes('dock')) return '/dock'
   if (lower.includes('device') || lower.includes('ble') || lower.includes('gps') || lower.includes('battery')) {
     return '/devices'
   }

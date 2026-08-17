@@ -1,10 +1,12 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { IconFilter } from './ActionIcons'
 
 export type ColumnFilterOption = {
@@ -24,6 +26,33 @@ type Props = {
   searchPlaceholder?: string
 }
 
+export function filtersAreActive(
+  values: Array<string | null | undefined>,
+) {
+  return values.some((v) => v != null && String(v).trim() !== '' && v !== 'all')
+}
+
+export function TableResetFilters({
+  active,
+  onReset,
+}: {
+  active: boolean
+  onReset: () => void
+}) {
+  return (
+    <div className="table-reset-filters-bar">
+      <button
+        type="button"
+        className="btn btn-ghost table-filters-reset"
+        onClick={onReset}
+        disabled={!active}
+      >
+        Reset filters
+      </button>
+    </div>
+  )
+}
+
 export function ColumnFilterHeader({
   label,
   value,
@@ -36,14 +65,20 @@ export function ColumnFilterHeader({
 }: Props) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
+  const [pos, setPos] = useState({ top: 0, left: 0 })
+  const [placed, setPlaced] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const panelId = useId()
   const active = value !== 'all'
 
   useEffect(() => {
     if (!open) return
     function onDoc(e: MouseEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
+      const t = e.target as Node
+      if (wrapRef.current?.contains(t) || panelRef.current?.contains(t)) return
+      setOpen(false)
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') setOpen(false)
@@ -57,7 +92,10 @@ export function ColumnFilterHeader({
   }, [open])
 
   useEffect(() => {
-    if (!open) setQ('')
+    if (!open) {
+      setQ('')
+      setPlaced(false)
+    }
   }, [open])
 
   const filtered = searchable
@@ -66,12 +104,45 @@ export function ColumnFilterHeader({
       )
     : options
 
+  useLayoutEffect(() => {
+    if (!open) return
+    function place() {
+      const trigger = triggerRef.current
+      const panel = panelRef.current
+      if (!trigger || !panel) return
+      const r = trigger.getBoundingClientRect()
+      const pw = panel.offsetWidth
+      const ph = panel.offsetHeight
+      let left = align === 'right' ? r.right - pw : r.left
+      left = Math.max(8, Math.min(left, window.innerWidth - pw - 8))
+      let top = r.bottom + 8
+      if (top + ph > window.innerHeight - 8 && r.top - ph - 8 > 8) {
+        top = r.top - ph - 8
+      }
+      setPos({ top, left })
+      setPlaced(true)
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open, align, filtered.length, q, active])
+
+  function pick(next: string) {
+    onChange(next)
+    setOpen(false)
+  }
+
   return (
     <div
       className={`column-filter ${align === 'right' ? 'column-filter-right' : ''}`}
       ref={wrapRef}
     >
       <button
+        ref={triggerRef}
         type="button"
         className={`column-filter-trigger ${active ? 'active' : ''} ${open ? 'open' : ''}`}
         aria-expanded={open}
@@ -91,57 +162,69 @@ export function ColumnFilterHeader({
         </span>
       </button>
 
-      {open ? (
-        <div
-          id={panelId}
-          className="column-filter-panel"
-          role="listbox"
-          aria-label={`Filter ${label}`}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {searchable ? (
-            <input
-              className="search column-filter-search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={searchPlaceholder}
-              autoFocus
-            />
-          ) : null}
-          <button
-            type="button"
-            role="option"
-            aria-selected={value === 'all'}
-            className={`column-filter-option ${value === 'all' ? 'selected' : ''}`}
-            onClick={() => {
-              onChange('all')
-              setOpen(false)
-            }}
-          >
-            {allLabel}
-          </button>
-          <div className="column-filter-options">
-            {filtered.map((o) => (
+      {open
+        ? createPortal(
+            <div
+              ref={panelRef}
+              id={panelId}
+              className="column-filter-panel column-filter-panel-fixed"
+              role="listbox"
+              aria-label={`Filter ${label}`}
+              style={{
+                top: pos.top,
+                left: pos.left,
+                visibility: placed ? 'visible' : 'hidden',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {searchable ? (
+                <input
+                  className="search column-filter-search"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  autoFocus
+                />
+              ) : null}
               <button
-                key={o.value}
                 type="button"
                 role="option"
-                aria-selected={value === o.value}
-                className={`column-filter-option ${value === o.value ? 'selected' : ''}`}
-                onClick={() => {
-                  onChange(o.value)
-                  setOpen(false)
-                }}
+                aria-selected={value === 'all'}
+                className={`column-filter-option ${value === 'all' ? 'selected' : ''}`}
+                onClick={() => pick('all')}
               >
-                {o.label}
+                {allLabel}
               </button>
-            ))}
-            {searchable && !filtered.length ? (
-              <div className="column-filter-empty">No matches</div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+              <div className="column-filter-options">
+                {filtered.map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    role="option"
+                    aria-selected={value === o.value}
+                    className={`column-filter-option ${value === o.value ? 'selected' : ''}`}
+                    onClick={() => pick(o.value)}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+                {searchable && !filtered.length ? (
+                  <div className="column-filter-empty">No matches</div>
+                ) : null}
+              </div>
+              {active ? (
+                <button
+                  type="button"
+                  className="column-filter-reset"
+                  onClick={() => pick('all')}
+                >
+                  Reset filter
+                </button>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }

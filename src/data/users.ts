@@ -1,3 +1,5 @@
+import { SITE } from './trailers'
+
 export type UserRole =
   | 'admin'
   | 'site_lead'
@@ -24,25 +26,36 @@ export type ManagedUser = {
 /** Default password for seeded demo accounts. */
 export const DEFAULT_USER_PASSWORD = 'yard-demo'
 
+/** Yards / DCs a user can be assigned to. Multi-yard login is later. */
+export const USER_SITES = [SITE.name, 'Sarasota, FL'] as const
+
+export const DEFAULT_USER_SITE = USER_SITES[0]
+
+export function userSiteOptions(current?: string): string[] {
+  const sites: string[] = [...USER_SITES]
+  const extra = current?.trim()
+  if (extra && !sites.includes(extra)) sites.push(extra)
+  return sites
+}
+
 export const ROLE_META: Record<
   UserRole,
   { label: string; description: string; permissions: string[] }
 > = {
   admin: {
     label: 'Platform Admin',
-    description: 'Full access including user management and integrations.',
+    description: 'Add users, set roles, and manage TracKing and OTM connections.',
     permissions: [
       'Manage users & roles',
       'All yard operations',
-      'OTM / device settings',
-      'Analytics & exports',
+      'OTM / TracKing settings',
     ],
   },
   site_lead: {
     label: 'Site Lead',
-    description: 'Site-wide oversight across Ops, QA, and gate.',
+    description: 'Watch occupancy, open exceptions, owners, and SLA. Escalate if response time is missed.',
     permissions: [
-      'Dashboard & analytics',
+      'Dashboard oversight',
       'Exceptions escalation',
       'Gate & yard oversight',
       'View all trailers',
@@ -50,7 +63,7 @@ export const ROLE_META: Record<
   },
   yard_ops: {
     label: 'Yard Operations',
-    description: 'Day-to-day yard movement, slots, and exceptions.',
+    description: 'Park and move trailers. Own low-fuel exceptions.',
     permissions: [
       'Yard Management & movements',
       'Trailer inventory',
@@ -58,8 +71,8 @@ export const ROLE_META: Record<
     ],
   },
   qa: {
-    label: 'QA Inspector',
-    description: 'Cold-chain compliance, holds, and exceptions.',
+    label: 'QA',
+    description: 'Watch Cold Chain, own temperature exceptions, inspect, and set QA hold.',
     permissions: [
       'Temperature monitoring',
       'QA holds',
@@ -68,7 +81,7 @@ export const ROLE_META: Record<
   },
   gate: {
     label: 'Gate Clerk',
-    description: 'Inbound/outbound check-in, seals, and slot assignment.',
+    description: 'Check trailers in and out, verify seal, and assign a device.',
     permissions: [
       'Gate console',
       'Add trailer check-in',
@@ -88,55 +101,46 @@ export const ROLE_META: Record<
   },
 }
 
-/** Nav paths each role can access. Admin/site_lead get everything. */
+/** Roles that can be assigned in Users. Executive (viewer) is not in MVP. */
+export const ASSIGNABLE_ROLES: UserRole[] = [
+  'admin',
+  'site_lead',
+  'yard_ops',
+  'qa',
+  'gate',
+]
+
+/** Nav paths each role can access. Admin keeps full access for deep links. */
 export const ROLE_NAV: Record<UserRole, string[] | 'all'> = {
   admin: 'all',
-  site_lead: 'all',
+  site_lead: [
+    '/',
+    '/yards',
+    '/trailers',
+    '/temperature',
+    '/exceptions',
+    '/gate',
+    '/movements',
+  ],
   yard_ops: [
     '/',
     '/yards',
     '/trailers',
     '/temperature',
     '/gate',
-    '/dock',
-    '/movements',
-    '/exceptions',
-    '/devices',
-    '/infrastructure',
-    '/architecture',
-    '/mobile',
-  ],
-  qa: [
-    '/',
-    '/yards',
-    '/trailers',
-    '/temperature',
     '/exceptions',
     '/movements',
-    '/analytics',
-    '/infrastructure',
-    '/mobile',
   ],
-  gate: [
-    '/',
-    '/yards',
-    '/trailers',
-    '/gate',
-    '/dock',
-    '/movements',
-    '/devices',
-    '/infrastructure',
-    '/mobile',
-  ],
-  viewer: [
-    '/',
-    '/yards',
-    '/trailers',
-    '/temperature',
-    '/movements',
-    '/analytics',
-    '/architecture',
-  ],
+  qa: ['/', '/trailers', '/temperature', '/exceptions'],
+  gate: ['/gate', '/trailers', '/yards', '/devices', '/movements'],
+  viewer: ['/', '/yards', '/trailers', '/temperature'],
+}
+
+export function roleHomePath(role: UserRole) {
+  const allow = ROLE_NAV[role]
+  if (allow === 'all') return '/'
+  if (allow.includes('/')) return '/'
+  return allow[0] ?? '/'
 }
 
 export function roleCanAccess(role: UserRole, path: string) {
@@ -161,7 +165,7 @@ export const seedUsers: ManagedUser[] = [
     email: 'alex.rivera@boarshead.com',
     role: 'admin',
     status: 'active',
-    site: 'Primary DC',
+    site: DEFAULT_USER_SITE,
     lastActive: 'Just now',
     phone: '(614) 555-0101',
     password: DEFAULT_USER_PASSWORD,
@@ -172,7 +176,7 @@ export const seedUsers: ManagedUser[] = [
     email: 'morgan.chen@boarshead.com',
     role: 'site_lead',
     status: 'active',
-    site: 'Primary DC',
+    site: DEFAULT_USER_SITE,
     lastActive: '12 min ago',
     phone: '(614) 555-0102',
     password: DEFAULT_USER_PASSWORD,
@@ -183,7 +187,7 @@ export const seedUsers: ManagedUser[] = [
     email: 'jordan.hale@boarshead.com',
     role: 'yard_ops',
     status: 'active',
-    site: 'Primary DC',
+    site: DEFAULT_USER_SITE,
     lastActive: '3 min ago',
     phone: '(614) 555-0103',
     password: DEFAULT_USER_PASSWORD,
@@ -194,7 +198,7 @@ export const seedUsers: ManagedUser[] = [
     email: 'sam.okonkwo@boarshead.com',
     role: 'qa',
     status: 'active',
-    site: 'Primary DC',
+    site: DEFAULT_USER_SITE,
     lastActive: '28 min ago',
     phone: '(614) 555-0104',
     password: DEFAULT_USER_PASSWORD,
@@ -205,7 +209,7 @@ export const seedUsers: ManagedUser[] = [
     email: 'casey.brooks@boarshead.com',
     role: 'gate',
     status: 'active',
-    site: 'Primary DC',
+    site: DEFAULT_USER_SITE,
     lastActive: '1 hr ago',
     phone: '(614) 555-0105',
     password: DEFAULT_USER_PASSWORD,
@@ -226,7 +230,7 @@ export const seedUsers: ManagedUser[] = [
     email: 'taylor.singh@boarshead.com',
     role: 'qa',
     status: 'invited',
-    site: 'Primary DC',
+    site: DEFAULT_USER_SITE,
     lastActive: 'Invite pending',
     password: DEFAULT_USER_PASSWORD,
   },
@@ -236,7 +240,7 @@ export const seedUsers: ManagedUser[] = [
     email: 'contractor@example.com',
     role: 'viewer',
     status: 'disabled',
-    site: 'Primary DC',
+    site: DEFAULT_USER_SITE,
     lastActive: 'Mar 2, 2026',
     password: DEFAULT_USER_PASSWORD,
   },

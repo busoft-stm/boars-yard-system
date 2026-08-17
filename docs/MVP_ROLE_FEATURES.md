@@ -4,7 +4,7 @@
 **Source:** `MVP_FEATURES.txt`  
 **Pilot:** one yard, temperature first
 
-Roles in the first release: **Platform Admin**, **Yard Ops**, **QA**, **Gate**. **Site Lead** is optional. Executive / read-only is **not** in this release.
+Roles in the first release: **Platform Admin**, **Yard Ops**, **QA**, **Gate Clerk**. **Site Lead** is optional. Executive / read-only is **not** in this release.
 
 Everyone signs in. Platform Admin can do **every action on the site**. Other roles see only the pages they need.
 
@@ -14,20 +14,20 @@ Everyone signs in. Platform Admin can do **every action on the site**. Other rol
 
 Oracle OTM owns **who and when** (identity, appointments). Thermo King TracKing owns **reefer health** (setpoint, actual, fuel, alarms). Smart Yard owns **where the trailer is**, Cold Chain status, and exceptions.
 
-Each role covers one part of the visit. Work is handed off — Gate does not park every trailer, QA does not run the gate. **Platform Admin can do all of it.**
+Each role covers one part of the visit. Work is handed off — Gate Clerk does not park every trailer, QA does not run the gate. **Platform Admin can do all of it.**
 
 | Role | Job on the yard | When they act | Main pages | Owns | Hands off to |
 |------|-----------------|---------------|------------|------|--------------|
-| **Platform Admin** | Full access. Can do every Gate, Yard Ops, and QA action, plus users and integrations. Sets up the site and can also run the yard, gate, temperature board, and exception playbook. | Anytime — setup and any live work | All pages: Users, Integrations, Dashboard, Trailers, Devices, Yards, Gates, Cold Chain, Exceptions | The whole site. Users and Integrations are Admin-only. | Anyone — or does the work themselves |
-| **Gate** | Checks trailers in and out at the lane. Matches the arrival to Oracle OTM identity. Assigns / returns the trailer device. Optional slot at check-in; otherwise leaves parking to Yard Ops. | Arrive and Depart | Gates, Trailers, Yards, Trailer Devices | Check-in, device assign / unassign, inbound / outbound queue, gate exit | Yard Ops (park), QA (temperature once on site) |
-| **Yard Ops** | Parks and moves trailers. Watches temperature on the lot. Sees excursions and supports the playbook on site. Owns low-fuel work so the unit does not run dry. | After check-in, until staged to leave — including during an excursion | Yards, Trailers, Cold Chain, Dashboard, Exceptions, Gates (handoff) | Slots, moves, occupancy, temperature view, low-fuel exceptions; on-lot support during excursion | QA (close temp / excursion exception, QA hold), Gate (ready to exit) |
-| **QA** | Owns temperature monitoring and the excursion flow. Watches Cold Chain, takes auto-created exceptions, inspects, and can place a QA hold. A person must close the task — the feed going green does not auto-close. | Monitor and Exception, while the trailer is on site | Cold Chain, Exceptions, Trailer detail, Dashboard | Cold Chain status, excursion / warming / reefer / no-signal exceptions, QA hold | Yard Ops (slot / fuel / on-lot help), Gate (exit after hold is clear) |
+| **Platform Admin** | Full access. Can do every Gate Clerk, Yard Ops, and QA action, plus users and integrations. Sets up the site and can also run the yard, gate, temperature board, and exception playbook. | Anytime — setup and any live work | All pages: Users, Integrations, Dashboard, Trailers, Devices, Yards, Gates, Cold Chain, Exceptions | The whole site. Users and Integrations are Admin-only. | Anyone — or does the work themselves |
+| **Gate Clerk** | Checks trailers in and out at the lane. Matches the arrival to Oracle OTM identity. Assigns / returns the trailer device. Optional slot at check-in; otherwise leaves parking to Yard Ops. | Arrive and Depart | Gates, Trailers, Yards, Trailer Devices | Check-in, device assign / unassign, inbound / outbound queue, gate exit | Yard Ops (park), QA (temperature once on site) |
+| **Yard Ops** | Parks and moves trailers. Watches temperature on the lot. Sees excursions and supports the playbook on site. Owns low-fuel work so the unit does not run dry. | After check-in, until staged to leave — including during an excursion | Yards, Trailers, Cold Chain, Dashboard, Exceptions, Gates (handoff) | Slots, moves, occupancy, temperature view, low-fuel exceptions; on-lot support during excursion | QA (close temp / excursion exception, QA hold), Gate Clerk (ready to exit) |
+| **QA** | Owns temperature monitoring and the excursion flow. Watches Cold Chain, takes auto-created exceptions, inspects, and can place a QA hold. A person must close the task — the feed going green does not auto-close. | Monitor and Exception, while the trailer is on site | Cold Chain, Exceptions, Trailer detail, Dashboard | Cold Chain status, excursion / warming / reefer / no-signal exceptions, QA hold | Yard Ops (slot / fuel / on-lot help), Gate Clerk (exit after hold is clear) |
 | **Site Lead** (optional) | Sees the yard at a glance. Watches counts, open exceptions (including excursions), and who owns them. Escalates if response time is missed. | Anytime — oversight | Dashboard, Cold Chain, Exceptions, Yards, Gates (view) | Dashboard view, escalation | The owner of the open exception (QA or Yard Ops) |
 
 **How the handoff works**
 
 1. Platform Admin maps the trailer, turns the feeds on, and can step into any later step.  
-2. Gate checks the trailer in against Oracle OTM and assigns a device.  
+2. Gate Clerk checks the trailer in against Oracle OTM and assigns a device.  
 3. Yard Ops puts it on a slot and watches temperature on the lot.  
 4. QA owns Cold Chain monitoring. Excursion / warming / reefer alarm → QA playbook (Yard Ops helps on the lot). Low fuel → Yard Ops. No signal → QA / Platform Admin.  
 5. Gate unassigns the device and checks the trailer out.
@@ -58,7 +58,7 @@ flowchart LR
 
 | Feature | What Platform Admin does |
 |---------|--------------------------|
-| Users | Add, edit, disable. Assign Platform Admin, Yard Ops, QA, Gate (Site Lead optional) |
+| Users | Add, edit, disable. Assign Platform Admin, Yard Ops, QA, Gate Clerk (Site Lead optional) |
 | All site actions | Check-in, park, move, gate exit, Cold Chain, exceptions, QA hold — same as the role that owns the step |
 | Trailer register | Create / edit trailer: number, ownership, carrier, type, length, product, seal, reefer brand |
 | Thermo King map | Set Thermo King unit ID. Exact name match to TracKing |
@@ -78,7 +78,7 @@ flowchart LR
 
 ---
 
-## Gate
+## Gate Clerk
 
 Runs inbound and outbound at the lane. Uses Oracle OTM identity — no second shipment list.
 
@@ -230,9 +230,9 @@ flowchart LR
 
 | Feature | What Site Lead does |
 |---------|---------------------|
-| Dashboard | On site, excursions, open exceptions, low fuel |
+| Dashboard | On site, occupancy, excursions, open exceptions, low fuel; Cold Chain status (In range / Warming / Excursion / No signal); TracKing connected; reefer alarms; QA holds |
 | Jump | Open Cold Chain, Exceptions, Gates, Yards |
-| Escalate | See open exceptions and who owns them |
+| Escalate | See open exceptions, who owns them, unassigned vs overdue / missed SLA |
 
 **Not for Site Lead in MVP:** user admin, Integrations setup, Executive read-only role, Analytics / Reports.
 

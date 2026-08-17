@@ -9,7 +9,7 @@ import {
   type Trailer,
   type YardLayout,
 } from '../data/trailers'
-import { seedUsers, type ManagedUser, DEFAULT_USER_PASSWORD } from '../data/users'
+import { seedUsers, type ManagedUser, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE } from '../data/users'
 import { seedDevices, type YardDevice } from '../data/platform'
 import { buildLiveSeed } from './liveSeed'
 
@@ -218,6 +218,19 @@ export async function ensureDbSeeded() {
         }
       }
       await db.meta.put({ key: 'site_rename_v1', value: '1' })
+    })
+  }
+
+  const userSiteAlign = await db.meta.get('user_site_align_v1')
+  if (userSiteAlign?.value !== '1') {
+    await db.transaction('rw', db.users, db.meta, async () => {
+      const users = await db.users.toArray()
+      for (const u of users) {
+        if (u.site === 'Primary DC' || u.site === 'Groveport, OH' || u.site === 'Groveport') {
+          await db.users.put({ ...u, site: DEFAULT_USER_SITE })
+        }
+      }
+      await db.meta.put({ key: 'user_site_align_v1', value: '1' })
     })
   }
 

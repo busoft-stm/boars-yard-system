@@ -72,11 +72,11 @@ export function LiveOpsToasts() {
         },
         {
           tone: 'info',
-          message: `OTM sync · arrival appointment updated for ${trailer}`,
+          message: `OTM sync · trailer identity refreshed for ${trailer}`,
         },
         {
           tone: 'info',
-          message: `${trailer} moved ${pick(['Gate → yard', 'yard → dock', 'dock → yard'])}`,
+          message: `${trailer} moved ${pick(['Gate → yard', 'yard → staging'])}`,
         },
         {
           tone: 'error',
@@ -101,10 +101,6 @@ export function LiveOpsToasts() {
         {
           tone: 'info',
           message: `${m.critical || 1} active cold-chain excursions on site`,
-        },
-        {
-          tone: 'info',
-          message: `Dock Door ${pick(['2', '5', '7'])} ready · assign next trailer`,
         },
       ]
 

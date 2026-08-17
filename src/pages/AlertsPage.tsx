@@ -5,6 +5,8 @@ import { ModalCloseBtn } from '../components/ActionIcons'
 import {
   ColumnFilterHeader,
   PlainHeader,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useYard } from '../yard/YardContext'
@@ -21,7 +23,7 @@ import {
 } from '../exceptions/playbooks'
 import { ROLE_META } from '../data/users'
 import type { Trailer } from '../data/trailers'
-import { deriveTelemetrySource } from '../data/trailers'
+import { deriveTelemetrySource, trailerLocationLabel } from '../data/trailers'
 import { TelemetrySourceBadge } from '../components/OemBadges'
 
 function statusBadgeClass(status: ExceptionStatus) {
@@ -259,12 +261,12 @@ export function AlertsPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Cold-chain & yard risk</div>
+          <div className="eyebrow">Exception playbook</div>
           <h1>Exceptions</h1>
           <p>
-            Playbooks: Notify → Assign → Inspect → Resolve → Resume. Covers
-            temperature, reefer, holds, dwell, fuel, and GPS/BLE/device offline
-            issues.
+            Assign, inspect, and resolve exceptions from TracKing (excursion,
+            warming, reefer alarm, low fuel, no signal). Apply a QA hold when
+            product is at risk.
           </p>
         </div>
         <div className="meta-chip">
@@ -273,6 +275,20 @@ export function AlertsPage() {
       </div>
 
       <div className="panel table-wrap table-wrap-filters">
+        <TableResetFilters
+          active={filtersAreActive([
+            trailerFilter,
+            exceptionFilter,
+            assigneeFilter,
+            statusFilter,
+          ])}
+          onReset={() => {
+            setTrailerFilter('all')
+            setExceptionFilter('all')
+            setAssigneeFilter('all')
+            setStatusFilter('all')
+          }}
+        />
         <table>
           <thead>
             <tr>
@@ -343,7 +359,7 @@ export function AlertsPage() {
                         <span className="trailer-meta">
                           <OwnBadge ownership={trailer.ownership} /> ·{' '}
                           {trailer.carrier} ·{' '}
-                          {trailer.slot ?? trailer.dockDoor ?? 'Gate'} ·{' '}
+                          {trailerLocationLabel(trailer)} ·{' '}
                           {formatTemp(trailer.actual)}
                           {row.reason.startsWith('Low fuel') &&
                           trailer.fuelPct != null
@@ -365,8 +381,7 @@ export function AlertsPage() {
                       <span className="trailer-meta">
                         {pb.title} · SLA {row.slaMin}m ·{' '}
                         <StatusBadge status={trailer.tempStatus} />
-                        {deriveTelemetrySource(trailer) === 'thermo_king' ||
-                        deriveTelemetrySource(trailer) === 'carrier_lynx' ? (
+                        {deriveTelemetrySource(trailer) === 'thermo_king' ? (
                           <>
                             {' '}
                             <TelemetrySourceBadge
@@ -466,6 +481,12 @@ export function AlertsPage() {
           totalPages={pagination.totalPages}
           rangeStart={pagination.rangeStart}
           rangeEnd={pagination.rangeEnd}
+          filtersActive={filtersAreActive([
+            trailerFilter,
+            exceptionFilter,
+            assigneeFilter,
+            statusFilter,
+          ])}
         />
       </div>
 

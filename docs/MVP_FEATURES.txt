@@ -34,7 +34,7 @@ IN SCOPE — INITIAL RELEASE
 AUTH & USERS
 ------------
 - Login
-- Roles: Admin, Yard Ops, QA, Gate (Site Lead optional)
+- Roles: Admin, Yard Ops, QA, Gate Clerk (Site Lead optional)
 - Users admin: add, edit, disable
 
 
@@ -128,8 +128,34 @@ Automation creates, tags, and notifies. It does not command the unit.
 
 DASHBOARD
 ---------
-- On site, excursions, open exceptions, low fuel
-- Jump to Cold Chain, Exceptions, Gates, Yards
+Site picture for Admin, Yard Ops, QA, and Site Lead.
+
+Counts
+- On site (parked vs capacity)
+- Yard occupancy
+- Temp excursions (QA owns)
+- Open exceptions (who owns them, SLA)
+- Low fuel below 25% (Yard Ops owns)
+
+Cold Chain status (same labels as the board)
+- In range / Warming / Excursion / No signal
+- Reefer alarms (SLA 15 min, QA)
+- QA hold (product at risk)
+- TracKing connected (BH reefers enrolled)
+
+Exception ownership and SLA (Site Lead)
+- Unassigned vs assigned
+- Overdue / missed response (critical still unassigned)
+- Default owners: QA = excursion, warming, reefer, no signal;
+  Yard Ops = low fuel
+- Escalate from the dashboard; a person still closes the task
+
+Jump
+- Cold Chain, Exceptions, Gates, Yards
+
+Not a Dashboard KPI
+- Priority walk. QA assignment on Exceptions is the work queue.
+  Mobile / ranked walk is later phase.
 
 
 WHAT EACH INTEGRATION MUST DO
@@ -220,6 +246,7 @@ OUT OF INITIAL RELEASE (IN MOCK, DEFER)
 - Movements log (nice to have)
 - Analytics exports
 - Mobile app
+- Priority walk / ranked field walk (QA assignment on Exceptions replaces it)
 - Reports
 - Insights (AI)
 - Architecture page

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
-  LIFECYCLE_TRAILER_STATUSES,
+  MVP_TRAILER_STATUSES,
   OPS_HOLD_META,
+  mvpYardStatus,
+  trailerLocationLabel,
   type OpsHold,
   type TrailerStatus,
 } from '../data/trailers'
@@ -16,15 +18,15 @@ type Props = {
   trailerId: string | null
 }
 
-const yardStatuses: TrailerStatus[] = LIFECYCLE_TRAILER_STATUSES
+const yardStatuses: TrailerStatus[] = MVP_TRAILER_STATUSES
 
 function normalizeStatus(status: TrailerStatus): TrailerStatus {
-  return status === 'QA hold' || status === 'Yard hold' ? 'In yard' : status
+  const mapped = mvpYardStatus(status)
+  return mapped === 'QA hold' || mapped === 'Yard hold' ? 'In yard' : mapped
 }
 
 export function UpdateTrailerStatusModal({ open, onClose, trailerId }: Props) {
-  const { trailers, setTrailerStatus, setTrailerOpsHold, setTrailerDockRequired } =
-    useYard()
+  const { trailers, setTrailerStatus, setTrailerOpsHold } = useYard()
   const { success, error: showError } = useSnackbar()
 
   const trailer = useMemo(
@@ -34,7 +36,6 @@ export function UpdateTrailerStatusModal({ open, onClose, trailerId }: Props) {
 
   const [status, setStatus] = useState<TrailerStatus>('In yard')
   const [opsHold, setOpsHold] = useState<OpsHold>('none')
-  const [dockWorkflow, setDockWorkflow] = useState<'dock' | 'skip'>('dock')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -42,7 +43,6 @@ export function UpdateTrailerStatusModal({ open, onClose, trailerId }: Props) {
     if (!open || !trailer) return
     setStatus(normalizeStatus(trailer.status))
     setOpsHold(trailer.opsHold ?? 'none')
-    setDockWorkflow(trailer.dockRequired === false ? 'skip' : 'dock')
     setError('')
     setBusy(false)
   }, [open, trailer])
@@ -59,17 +59,7 @@ export function UpdateTrailerStatusModal({ open, onClose, trailerId }: Props) {
     setBusy(true)
     setError('')
 
-    // Ready / At dock always uses the dock workflow.
-    const needsDock =
-      status === 'Ready to dock' || status === 'At dock' || dockWorkflow === 'dock'
-    const nextDockRequired = needsDock
-    const currentDockRequired = trailer.dockRequired !== false
-
     try {
-      if (canEditWorkflow && nextDockRequired !== currentDockRequired) {
-        await setTrailerDockRequired(trailer.id, nextDockRequired)
-      }
-
       const currentOpsHold = trailer.opsHold ?? 'none'
       if (canEditWorkflow && opsHold !== currentOpsHold) {
         await setTrailerOpsHold(trailer.id, opsHold)
@@ -116,15 +106,15 @@ export function UpdateTrailerStatusModal({ open, onClose, trailerId }: Props) {
               <div className="trailer-cell">
                 <span className="trailer-id">{trailer.number}</span>
                 <span className="trailer-meta">
-                  {trailer.carrier} · {trailer.slot ?? trailer.dockDoor ?? 'Gate'}
+                  {trailer.carrier} · {trailerLocationLabel(trailer)}
                 </span>
               </div>
               <YardStatusPill trailer={trailer} />
             </div>
 
             <p className="role-info-lead" style={{ marginTop: 0 }}>
-              Set lifecycle status, operational hold, and dock workflow together.
-              Holds can apply while a trailer is in yard or at dock.
+              Set lifecycle status and operational hold together. Holds can
+              apply while a trailer is in the yard.
             </p>
 
             <div className="form-grid">
@@ -145,43 +135,20 @@ export function UpdateTrailerStatusModal({ open, onClose, trailerId }: Props) {
               </label>
 
               {canEditWorkflow ? (
-                <>
-                  <label className="field" style={{ gridColumn: '1 / -1' }}>
-                    <span>Operational hold</span>
-                    <select
-                      className="select"
-                      value={opsHold}
-                      onChange={(e) => setOpsHold(e.target.value as OpsHold)}
-                    >
-                      {(Object.keys(OPS_HOLD_META) as OpsHold[]).map((h) => (
-                        <option key={h} value={h}>
-                          {OPS_HOLD_META[h]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="field" style={{ gridColumn: '1 / -1' }}>
-                    <span>Dock workflow</span>
-                    <select
-                      className="select"
-                      value={
-                        status === 'Ready to dock' || status === 'At dock'
-                          ? 'dock'
-                          : dockWorkflow
-                      }
-                      disabled={
-                        status === 'Ready to dock' || status === 'At dock'
-                      }
-                      onChange={(e) =>
-                        setDockWorkflow(e.target.value as 'dock' | 'skip')
-                      }
-                    >
-                      <option value="dock">Dock required</option>
-                      <option value="skip">Yard → departure</option>
-                    </select>
-                  </label>
-                </>
+                <label className="field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Operational hold</span>
+                  <select
+                    className="select"
+                    value={opsHold}
+                    onChange={(e) => setOpsHold(e.target.value as OpsHold)}
+                  >
+                    {(Object.keys(OPS_HOLD_META) as OpsHold[]).map((h) => (
+                      <option key={h} value={h}>
+                        {OPS_HOLD_META[h]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               ) : null}
             </div>
           </div>

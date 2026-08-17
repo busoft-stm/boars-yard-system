@@ -4,6 +4,8 @@ import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useYard } from '../yard/YardContext'
@@ -12,11 +14,11 @@ const typeLabel: Record<string, string> = {
   gate_in: 'Gate in',
   gate_out: 'Gate out',
   slot_move: 'Slot move',
-  dock_assign: 'Dock assign',
-  undock: 'Undock',
   stage_outbound: 'Stage outbound',
   hold: 'Hold',
 }
+
+const HIDDEN_MOVEMENT_TYPES = new Set(['dock_assign', 'undock'])
 
 export function MovementsPage() {
   const navigate = useNavigate()
@@ -28,34 +30,39 @@ export function MovementsPage() {
   const [toFilter, setToFilter] = useState('all')
   const [byFilter, setByFilter] = useState('all')
 
-  const timeOptions = useMemo(
-    () => uniqueOptions(movements.map((m) => m.time)),
-    [movements],
-  )
-  const trailerOptions = useMemo(
-    () => uniqueOptions(movements.map((m) => m.trailerNumber)),
-    [movements],
-  )
-  const eventOptions = useMemo(
-    () =>
-      uniqueOptions(movements.map((m) => m.type), (v) => typeLabel[v] ?? v),
-    [movements],
-  )
-  const fromOptions = useMemo(
-    () => uniqueOptions(movements.map((m) => m.from)),
-    [movements],
-  )
-  const toOptions = useMemo(
-    () => uniqueOptions(movements.map((m) => m.to)),
-    [movements],
-  )
-  const byOptions = useMemo(
-    () => uniqueOptions(movements.map((m) => m.by)),
+  const visibleMovements = useMemo(
+    () => movements.filter((mv) => !HIDDEN_MOVEMENT_TYPES.has(mv.type)),
     [movements],
   )
 
+  const timeOptions = useMemo(
+    () => uniqueOptions(visibleMovements.map((m) => m.time)),
+    [visibleMovements],
+  )
+  const trailerOptions = useMemo(
+    () => uniqueOptions(visibleMovements.map((m) => m.trailerNumber)),
+    [visibleMovements],
+  )
+  const eventOptions = useMemo(
+    () =>
+      uniqueOptions(visibleMovements.map((m) => m.type), (v) => typeLabel[v] ?? v),
+    [visibleMovements],
+  )
+  const fromOptions = useMemo(
+    () => uniqueOptions(visibleMovements.map((m) => m.from)),
+    [visibleMovements],
+  )
+  const toOptions = useMemo(
+    () => uniqueOptions(visibleMovements.map((m) => m.to)),
+    [visibleMovements],
+  )
+  const byOptions = useMemo(
+    () => uniqueOptions(visibleMovements.map((m) => m.by)),
+    [visibleMovements],
+  )
+
   const rows = useMemo(() => {
-    return movements.filter((mv) => {
+    return visibleMovements.filter((mv) => {
       if (timeFilter !== 'all' && mv.time !== timeFilter) return false
       if (trailerFilter !== 'all' && mv.trailerNumber !== trailerFilter)
         return false
@@ -66,7 +73,7 @@ export function MovementsPage() {
       return true
     })
   }, [
-    movements,
+    visibleMovements,
     timeFilter,
     trailerFilter,
     eventFilter,
@@ -85,7 +92,7 @@ export function MovementsPage() {
           <div className="eyebrow">Yard event log</div>
           <h1>Movements</h1>
           <p>
-            Review gate, slot, dock, and hold events for each trailer — the
+            Review gate, slot, and hold events for each trailer — the
             chronological trail of yard activity.
           </p>
         </div>
@@ -93,6 +100,24 @@ export function MovementsPage() {
       </div>
 
       <div className="panel table-wrap table-wrap-filters">
+        <TableResetFilters
+          active={filtersAreActive([
+            timeFilter,
+            trailerFilter,
+            eventFilter,
+            fromFilter,
+            toFilter,
+            byFilter,
+          ])}
+          onReset={() => {
+            setTimeFilter('all')
+            setTrailerFilter('all')
+            setEventFilter('all')
+            setFromFilter('all')
+            setToFilter('all')
+            setByFilter('all')
+          }}
+        />
         <table>
           <thead>
             <tr>
@@ -196,6 +221,14 @@ export function MovementsPage() {
           totalPages={pagination.totalPages}
           rangeStart={pagination.rangeStart}
           rangeEnd={pagination.rangeEnd}
+          filtersActive={filtersAreActive([
+            timeFilter,
+            trailerFilter,
+            eventFilter,
+            fromFilter,
+            toFilter,
+            byFilter,
+          ])}
         />
       </div>
     </div>

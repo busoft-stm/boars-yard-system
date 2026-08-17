@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   SITE,
-  deriveTelemetrySource,
   isThermoKingConnected,
+  trailerLocationLabel,
 } from '../data/trailers'
 import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
 import { MaterialIcon } from '../components/MaterialIcon'
@@ -46,7 +48,7 @@ function systemOwnClass(system: OemIntegration['system']) {
 
 function IntegrationsPageInner() {
   const navigate = useNavigate()
-  const { trailers, syncOemTelemetry } = useYard()
+  const { trailers, syncOemTelemetry, syncOtmIdentity } = useYard()
   const { oemIntegrations, syncOemIntegration } = useSmartYard()
   const { success, info, error: showError } = useSnackbar()
   const [systemFilter, setSystemFilter] = useState('all')
@@ -56,25 +58,30 @@ function IntegrationsPageInner() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [syncingId, setSyncingId] = useState<string | null>(null)
 
-  const systemOptions = useMemo(
-    () => uniqueOptions(oemIntegrations.map((i) => i.system)),
-    [oemIntegrations],
-  )
-  const statusOptions = useMemo(
-    () => uniqueOptions(oemIntegrations.map((i) => i.connectionStatus)),
-    [oemIntegrations],
-  )
-  const syncOptions = useMemo(
-    () => uniqueOptions(oemIntegrations.map((i) => i.lastSync)),
-    [oemIntegrations],
-  )
-  const healthOptions = useMemo(
-    () => uniqueOptions(oemIntegrations.map((i) => i.apiHealth)),
+  const mvpIntegrations = useMemo(
+    () => oemIntegrations.filter((i) => i.id !== 'oem-carrier'),
     [oemIntegrations],
   )
 
+  const systemOptions = useMemo(
+    () => uniqueOptions(mvpIntegrations.map((i) => i.system)),
+    [mvpIntegrations],
+  )
+  const statusOptions = useMemo(
+    () => uniqueOptions(mvpIntegrations.map((i) => i.connectionStatus)),
+    [mvpIntegrations],
+  )
+  const syncOptions = useMemo(
+    () => uniqueOptions(mvpIntegrations.map((i) => i.lastSync)),
+    [mvpIntegrations],
+  )
+  const healthOptions = useMemo(
+    () => uniqueOptions(mvpIntegrations.map((i) => i.apiHealth)),
+    [mvpIntegrations],
+  )
+
   const rows = useMemo(() => {
-    return oemIntegrations.filter((i) => {
+    return mvpIntegrations.filter((i) => {
       if (systemFilter !== 'all' && i.system !== systemFilter) return false
       if (statusFilter !== 'all' && i.connectionStatus !== statusFilter)
         return false
@@ -82,7 +89,7 @@ function IntegrationsPageInner() {
       if (healthFilter !== 'all' && i.apiHealth !== healthFilter) return false
       return true
     })
-  }, [oemIntegrations, systemFilter, statusFilter, syncFilter, healthFilter])
+  }, [mvpIntegrations, systemFilter, statusFilter, syncFilter, healthFilter])
 
   useEffect(() => {
     if (!rows.length) return
@@ -94,35 +101,30 @@ function IntegrationsPageInner() {
   const filterKey = `${systemFilter}|${statusFilter}|${syncFilter}|${healthFilter}`
   const pagination = usePagination(rows, 10, filterKey)
 
-  const connectedCount = oemIntegrations.filter(
+  const connectedCount = mvpIntegrations.filter(
     (i) => i.connectionStatus === 'connected',
   ).length
-  const degradedCount = oemIntegrations.filter(
+  const degradedCount = mvpIntegrations.filter(
     (i) => i.connectionStatus === 'degraded',
   ).length
-  const trailersSum = oemIntegrations.reduce(
+  const trailersSum = mvpIntegrations.reduce(
     (sum, i) => sum + i.connectedTrailers,
     0,
   )
 
   const freshestSync = useMemo(() => {
-    if (!oemIntegrations.length) return '—'
-    return oemIntegrations.reduce((best, i) =>
+    if (!mvpIntegrations.length) return '—'
+    return mvpIntegrations.reduce((best, i) =>
       syncFreshnessSec(i.lastSync) < syncFreshnessSec(best.lastSync) ? i : best,
     ).lastSync
-  }, [oemIntegrations])
+  }, [mvpIntegrations])
 
-  const selected = oemIntegrations.find((i) => i.id === selectedId)
+  const selected = mvpIntegrations.find((i) => i.id === selectedId)
 
   const linkedTrailers = useMemo(() => {
     if (!selected) return []
     if (selected.id === 'oem-tk') {
       return trailers.filter(isThermoKingConnected)
-    }
-    if (selected.id === 'oem-carrier') {
-      return trailers.filter(
-        (t) => deriveTelemetrySource(t) === 'carrier_lynx' && t.telemetry,
-      )
     }
     return trailers.filter((t) => t.status !== 'Departed')
   }, [selected, trailers])
@@ -134,8 +136,8 @@ function IntegrationsPageInner() {
       syncOemIntegration(integration.id)
       if (integration.id === 'oem-tk') {
         await syncOemTelemetry('thermo_king')
-      } else if (integration.id === 'oem-carrier') {
-        await syncOemTelemetry('carrier_lynx')
+      } else if (integration.id === 'oem-otm') {
+        await syncOtmIdentity()
       }
       success(`${integration.system} sync complete.`)
     } catch {
@@ -149,13 +151,12 @@ function IntegrationsPageInner() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">OEM & ERP feeds</div>
+          <div className="eyebrow">TracKing and OTM</div>
           <h1>Integrations</h1>
           <p>
-            Connection status for Thermo King TracKing, Carrier Transicold Lynx
-            Fleet, and Oracle Transportation Management (OTM) — reefer telemetry
-            and shipment identity feeds that Smart Yard extends with yard
-            visibility and exception workflows.
+            Connect and sync Thermo King TracKing and Oracle OTM. TracKing
+            refreshes reefer temperature, fuel, and alarms. OTM refreshes
+            trailer identity.
           </p>
         </div>
         <div className="meta-chip">
@@ -168,7 +169,7 @@ function IntegrationsPageInner() {
         <div className="stat frost">
           <div className="stat-label">Connected integrations</div>
           <div className="stat-value">{connectedCount}</div>
-          <div className="stat-note">of {oemIntegrations.length} configured</div>
+          <div className="stat-note">of {mvpIntegrations.length} configured</div>
         </div>
         <div className="stat warn">
           <div className="stat-label">Degraded</div>
@@ -188,6 +189,20 @@ function IntegrationsPageInner() {
       </div>
 
       <div className="panel table-wrap table-wrap-filters">
+        <TableResetFilters
+          active={filtersAreActive([
+            systemFilter,
+            statusFilter,
+            syncFilter,
+            healthFilter,
+          ])}
+          onReset={() => {
+            setSystemFilter('all')
+            setStatusFilter('all')
+            setSyncFilter('all')
+            setHealthFilter('all')
+          }}
+        />
         <table>
           <thead>
             <tr>
@@ -283,6 +298,12 @@ function IntegrationsPageInner() {
           totalPages={pagination.totalPages}
           rangeStart={pagination.rangeStart}
           rangeEnd={pagination.rangeEnd}
+          filtersActive={filtersAreActive([
+            systemFilter,
+            statusFilter,
+            syncFilter,
+            healthFilter,
+          ])}
         />
       </div>
 
@@ -390,7 +411,7 @@ function IntegrationsPageInner() {
                 >
                   <td className="trailer-id">{t.number}</td>
                   <td className="mono">{t.oemUnitId ?? '—'}</td>
-                  <td className="mono">{t.slot ?? t.dockDoor ?? 'Gate'}</td>
+                  <td className="mono">{trailerLocationLabel(t)}</td>
                   <td className="trailer-meta">{t.oemLastSync ?? '—'}</td>
                 </tr>
               ))}
@@ -411,9 +432,9 @@ function IntegrationsPageInner() {
           <div className="eyebrow">Design intent</div>
           <h3>Enhance OTM — do not replace it</h3>
           <p style={{ margin: '0.35rem 0 0', color: 'var(--muted)' }}>
-            Trailer identity, carrier, and yard movement remain OTM SoR. This
-            platform adds cold-chain visibility and exception workflows via
-            Thermo King and Carrier telematics.
+            Trailer identity and carrier remain OTM SoR. Appointment sync is
+            later. This platform adds cold-chain visibility via Thermo King
+            TracKing.
           </p>
         </div>
       </div>

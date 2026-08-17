@@ -23,7 +23,6 @@ export function AccountSettingsModals({
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [site, setSite] = useState('')
   const [phone, setPhone] = useState('')
   const [profileError, setProfileError] = useState('')
 
@@ -36,7 +35,6 @@ export function AccountSettingsModals({
     if (panel !== 'profile' || !user) return
     setName(user.name)
     setEmail(user.email)
-    setSite(user.site)
     setPhone(managed?.phone ?? '')
     setProfileError('')
   }, [panel, user, managed?.phone])
@@ -51,10 +49,12 @@ export function AccountSettingsModals({
 
   if (!user || !panel) return null
 
+  const account = user
+
   async function handleProfileSubmit(e: FormEvent) {
     e.preventDefault()
     try {
-      await updateProfile({ name, email, site, phone })
+      await updateProfile({ name, email, site: account.site, phone })
       success('Profile updated.')
       onClose()
     } catch (err) {
@@ -139,15 +139,6 @@ export function AccountSettingsModals({
                       onChange={(e) => setEmail(e.target.value)}
                       autoComplete="email"
                       required
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Site</span>
-                    <input
-                      className="search"
-                      value={site}
-                      onChange={(e) => setSite(e.target.value)}
-                      placeholder="Primary DC"
                     />
                   </label>
                   <label className="field">

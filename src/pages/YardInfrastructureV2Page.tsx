@@ -18,6 +18,8 @@ import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
 import { ModalCloseBtn, ActionIconBtn, IconEdit, IconDisable, IconEnable } from '../components/ActionIcons'
@@ -822,6 +824,24 @@ export function YardInfrastructureV2Page() {
           <h2>Infrastructure device inventory</h2>
           <span className="trailer-meta">{filteredInfra.length} shown</span>
         </div>
+        <TableResetFilters
+          active={filtersAreActive([
+            q,
+            kindFilter,
+            zoneFilter,
+            statusFilter,
+            connFilter,
+            healthFilter,
+          ])}
+          onReset={() => {
+            setQ('')
+            setKindFilter('all')
+            setZoneFilter('all')
+            setStatusFilter('all')
+            setConnFilter('all')
+            setHealthFilter('all')
+          }}
+        />
         <table>
           <thead>
             <tr>
@@ -976,6 +996,14 @@ export function YardInfrastructureV2Page() {
           totalPages={pagination.totalPages}
           rangeStart={pagination.rangeStart}
           rangeEnd={pagination.rangeEnd}
+          filtersActive={filtersAreActive([
+            q,
+            kindFilter,
+            zoneFilter,
+            statusFilter,
+            connFilter,
+            healthFilter,
+          ])}
         />
       </section>
       ) : null}

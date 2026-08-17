@@ -11,6 +11,8 @@ import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { MaterialIcon } from '../components/MaterialIcon'
 import { Pagination, usePagination } from '../components/Pagination'
@@ -303,6 +305,26 @@ export function YardInfrastructurePage() {
 
       {viewMode === 'table' ? (
         <div className="panel table-wrap table-wrap-filters">
+          <TableResetFilters
+            active={filtersAreActive([
+              q,
+              nameFilter,
+              kindFilter,
+              zoneFilter,
+              locationFilter,
+              statusFilter,
+              lastSeenFilter,
+            ])}
+            onReset={() => {
+              setQ('')
+              setNameFilter('all')
+              setKindFilter('all')
+              setZoneFilter('all')
+              setLocationFilter('all')
+              setStatusFilter('all')
+              setLastSeenFilter('all')
+            }}
+          />
           <table>
             <thead>
               <tr>
@@ -411,6 +433,15 @@ export function YardInfrastructurePage() {
             totalPages={pagination.totalPages}
             rangeStart={pagination.rangeStart}
             rangeEnd={pagination.rangeEnd}
+            filtersActive={filtersAreActive([
+              q,
+              nameFilter,
+              kindFilter,
+              zoneFilter,
+              locationFilter,
+              statusFilter,
+              lastSeenFilter,
+            ])}
           />
         </div>
       ) : (

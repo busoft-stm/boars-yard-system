@@ -57,7 +57,6 @@ type IssueSeed = Pick<
 function oemSourceNote(t: Trailer) {
   const src = deriveTelemetrySource(t)
   if (src === 'thermo_king') return ' · TracKing'
-  if (src === 'carrier_lynx') return ' · Lynx'
   return ''
 }
 

@@ -18,7 +18,7 @@ export function StatusBadge({ status }: { status: TempStatus }) {
 
 export function OwnBadge({ ownership }: { ownership: 'bh' | 'carrier' }) {
   return (
-    <span className={`own ${ownership}`}>
+    <span className={`badge own ${ownership}`}>
       {ownership === 'bh' ? 'BH-owned' : 'Carrier'}
     </span>
   )
@@ -37,11 +37,9 @@ export function YardStatusPill({
   const hold = trailer ? trailerHasOpsHold(trailer) : label.includes('hold')
   const tone = hold
     ? 'critical'
-    : label === 'Ready to dock' || label === 'Outbound staged'
+    : label === 'Outbound staged'
       ? 'warn'
-      : label === 'At dock'
-        ? 'ok'
-        : label === 'Gate arrived'
+      : label === 'Gate arrived'
           ? 'offline'
           : 'ok'
   return <span className={`badge ${tone}`}>{label}</span>

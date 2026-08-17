@@ -3,6 +3,8 @@ import { Navigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import {
   ROLE_META,
+  ASSIGNABLE_ROLES,
+  DEFAULT_USER_SITE,
   type UserRole,
   type UserStatus,
 } from '../data/users'
@@ -22,17 +24,85 @@ import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useSnackbar } from '../components/Snackbar'
 
-const roles = Object.keys(ROLE_META) as UserRole[]
+const roles = ASSIGNABLE_ROLES
 
 const STATUS_LABELS: Record<string, string> = {
   active: 'active',
   invited: 'invited',
   disabled: 'disabled',
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+type UserFieldKey =
+  | 'name'
+  | 'email'
+  | 'role'
+  | 'status'
+  | 'phone'
+  | 'password'
+  | 'confirmPassword'
+
+type UserFieldErrors = Partial<Record<UserFieldKey, string>>
+
+function isValidUsPhone(raw: string) {
+  const digits = raw.replace(/\D/g, '')
+  return digits.length === 10 || (digits.length === 11 && digits.startsWith('1'))
+}
+
+function validateUserForm(input: {
+  creating: boolean
+  name: string
+  email: string
+  role: UserRole | ''
+  status: UserStatus | ''
+  phone: string
+  password: string
+  confirmPassword: string
+  emailTaken: boolean
+}): UserFieldErrors {
+  const errors: UserFieldErrors = {}
+  if (!input.name.trim()) errors.name = 'Full name is required.'
+  if (!input.email.trim()) errors.email = 'Email is required.'
+  else if (!EMAIL_RE.test(input.email.trim())) {
+    errors.email = 'Enter a valid email address.'
+  } else if (input.creating && input.emailTaken) {
+    errors.email = 'A user with this email already exists.'
+  }
+  if (input.creating && !input.role) errors.role = 'Role is required.'
+  if (!input.status) errors.status = 'Status is required.'
+  if (!input.phone.trim()) errors.phone = 'Phone is required.'
+  else if (!isValidUsPhone(input.phone)) {
+    errors.phone = 'Enter a 10-digit US phone number.'
+  }
+  if (input.creating) {
+    if (!input.password) errors.password = 'Password is required.'
+    else if (input.password.trim().length < 6) {
+      errors.password = 'Password must be at least 6 characters.'
+    }
+    if (!input.confirmPassword) {
+      errors.confirmPassword = 'Confirm password is required.'
+    } else if (input.password !== input.confirmPassword) {
+      errors.confirmPassword = 'Password and confirmation do not match.'
+    }
+  }
+  return errors
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null
+  return (
+    <span id={id} className="field-error" role="alert">
+      {message}
+    </span>
+  )
 }
 
 export function UsersPage() {
@@ -45,21 +115,20 @@ export function UsersPage() {
   const [userFilter, setUserFilter] = useState('all')
   const [roleFilter, setRoleFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [siteFilter, setSiteFilter] = useState('all')
   const [lastActiveFilter, setLastActiveFilter] = useState('all')
   const [open, setOpen] = useState(false)
   const [passwordModalId, setPasswordModalId] = useState<string | null>(null)
   const [showRoleInfo, setShowRoleInfo] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<UserFieldErrors>({})
   const [passwordError, setPasswordError] = useState('')
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<UserRole>('yard_ops')
-  const [site, setSite] = useState('Primary DC')
+  const [role, setRole] = useState<UserRole | ''>('')
   const [phone, setPhone] = useState('')
-  const [status, setStatus] = useState<UserStatus>('invited')
+  const [status, setStatus] = useState<UserStatus | ''>('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -95,10 +164,6 @@ export function UsersPage() {
       ),
     [users],
   )
-  const siteOptions = useMemo(
-    () => uniqueOptions(users.map((u) => u.site)),
-    [users],
-  )
   const lastActiveOptions = useMemo(
     () => uniqueOptions(users.map((u) => u.lastActive)),
     [users],
@@ -107,12 +172,11 @@ export function UsersPage() {
   const rows = useMemo(() => {
     return users
       .filter((u) => {
-        const hay = `${u.name} ${u.email} ${u.site} ${ROLE_META[u.role].label}`.toLowerCase()
+        const hay = `${u.name} ${u.email} ${ROLE_META[u.role].label}`.toLowerCase()
         if (q && !hay.includes(q.toLowerCase())) return false
         if (userFilter !== 'all' && u.name !== userFilter) return false
         if (roleFilter !== 'all' && u.role !== roleFilter) return false
         if (statusFilter !== 'all' && u.status !== statusFilter) return false
-        if (siteFilter !== 'all' && u.site !== siteFilter) return false
         if (lastActiveFilter !== 'all' && u.lastActive !== lastActiveFilter)
           return false
         return true
@@ -124,28 +188,36 @@ export function UsersPage() {
     userFilter,
     roleFilter,
     statusFilter,
-    siteFilter,
     lastActiveFilter,
   ])
 
-  const filterKey = `${q}|${userFilter}|${roleFilter}|${statusFilter}|${siteFilter}|${lastActiveFilter}`
+  const filterKey = `${q}|${userFilter}|${roleFilter}|${statusFilter}|${lastActiveFilter}`
   const pagination = usePagination(rows, 10, filterKey)
 
   if (!canManageUsers) {
     return <Navigate to="/" replace />
   }
 
+  function clearFieldError(key: UserFieldKey) {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
   function openCreate() {
     setEditingId(null)
     setName('')
     setEmail('')
-    setRole('yard_ops')
-    setSite('Primary DC')
+    setRole('')
     setPhone('')
-    setStatus('invited')
+    setStatus('')
     setPassword('')
     setConfirmPassword('')
     setError('')
+    setFieldErrors({})
     setOpen(true)
   }
 
@@ -156,12 +228,12 @@ export function UsersPage() {
     setName(u.name)
     setEmail(u.email)
     setRole(u.role)
-    setSite(u.site)
     setPhone(u.phone ?? '')
     setStatus(u.status)
     setPassword('')
     setConfirmPassword('')
     setError('')
+    setFieldErrors({})
     setOpen(true)
   }
 
@@ -174,42 +246,41 @@ export function UsersPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!name.trim() || !email.trim()) {
-      setError('Name and email are required.')
+    const creating = !editingId
+    const nextErrors = validateUserForm({
+      creating,
+      name,
+      email,
+      role,
+      status,
+      phone,
+      password,
+      confirmPassword,
+      emailTaken: users.some(
+        (u) => u.email.toLowerCase() === email.trim().toLowerCase(),
+      ),
+    })
+    setFieldErrors(nextErrors)
+    if (Object.keys(nextErrors).length) {
+      setError('')
       return
     }
     try {
       if (editingId) {
+        if (!status) return
         await updateUser(editingId, {
           name: name.trim(),
-          email: email.trim().toLowerCase(),
-          role,
-          site: site.trim() || 'Primary DC',
-          phone: phone.trim() || undefined,
+          phone: phone.trim(),
           status,
         })
         success(`User ${name.trim()} updated.`)
       } else {
-        if (password.trim().length < 6) {
-          setError('Password must be at least 6 characters.')
-          return
-        }
-        if (password !== confirmPassword) {
-          setError('Password and confirmation do not match.')
-          return
-        }
-        const exists = users.some(
-          (u) => u.email.toLowerCase() === email.trim().toLowerCase(),
-        )
-        if (exists) {
-          setError('A user with this email already exists.')
-          return
-        }
+        if (!role || !status) return
         await addUser({
           name,
           email,
           role,
-          site,
+          site: DEFAULT_USER_SITE,
           phone,
           status,
           password,
@@ -273,9 +344,8 @@ export function UsersPage() {
             </button>
           </div>
           <p>
-            Add, edit, enable, and remove users. Set a password when creating an
-            account, or change passwords from the list. Roles control module
-            access at sign-in.
+            Add, edit, enable, or disable users. Set role and password when
+            creating an account. Email and role stay fixed after create.
           </p>
         </div>
         <div className="btn-row">
@@ -315,13 +385,29 @@ export function UsersPage() {
       <div className="toolbar">
         <input
           className="search"
-          placeholder="Search name, email, site…"
+          placeholder="Search name, email…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
       </div>
 
       <div className="panel table-wrap table-wrap-filters">
+        <TableResetFilters
+          active={filtersAreActive([
+            q,
+            userFilter,
+            roleFilter,
+            statusFilter,
+            lastActiveFilter,
+          ])}
+          onReset={() => {
+            setQ('')
+            setUserFilter('all')
+            setRoleFilter('all')
+            setStatusFilter('all')
+            setLastActiveFilter('all')
+          }}
+        />
         <table>
           <thead>
             <tr>
@@ -360,16 +446,6 @@ export function UsersPage() {
                   value={statusFilter}
                   options={statusOptions}
                   onChange={setStatusFilter}
-                />
-              </th>
-              <th>
-                <ColumnFilterHeader
-                  label="Site"
-                  value={siteFilter}
-                  options={siteOptions}
-                  onChange={setSiteFilter}
-                  searchable
-                  searchPlaceholder="Search site…"
                 />
               </th>
               <th>
@@ -414,7 +490,6 @@ export function UsersPage() {
                     {u.status}
                   </span>
                 </td>
-                <td className="trailer-meta">{u.site}</td>
                 <td className="trailer-meta">{u.lastActive}</td>
                 <td>
                   <div className="action-icon-row">
@@ -512,7 +587,7 @@ export function UsersPage() {
             ))}
             {!rows.length ? (
               <tr>
-                <td colSpan={6} className="empty">
+                <td colSpan={5} className="empty">
                   No users match the filters.
                 </td>
               </tr>
@@ -528,6 +603,13 @@ export function UsersPage() {
           totalPages={pagination.totalPages}
           rangeStart={pagination.rangeStart}
           rangeEnd={pagination.rangeEnd}
+          filtersActive={filtersAreActive([
+            q,
+            userFilter,
+            roleFilter,
+            statusFilter,
+            lastActiveFilter,
+          ])}
         />
       </div>
 
@@ -546,93 +628,166 @@ export function UsersPage() {
               </div>
               <ModalCloseBtn onClick={() => setOpen(false)} />
             </div>
-            <form className="modal-form" onSubmit={handleSubmit}>
+            <form className="modal-form" onSubmit={handleSubmit} noValidate>
               <div className="modal-body">
               {error ? <div className="form-error">{error}</div> : null}
               <div className="form-grid">
-                <label className="field">
-                  <span>Full name</span>
+                <label className={`field${fieldErrors.name ? ' is-invalid' : ''}`}>
+                  <span>
+                    Full name <em className="req" aria-hidden>*</em>
+                  </span>
                   <input
                     className="search"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      setName(e.target.value)
+                      clearFieldError('name')
+                    }}
                     autoFocus
+                    aria-invalid={Boolean(fieldErrors.name)}
+                    aria-describedby={fieldErrors.name ? 'user-name-error' : undefined}
                   />
+                  <FieldError id="user-name-error" message={fieldErrors.name} />
                 </label>
-                <label className="field">
-                  <span>Email</span>
+                <label className={`field${fieldErrors.email ? ' is-invalid' : ''}`}>
+                  <span>
+                    Email <em className="req" aria-hidden>*</em>
+                  </span>
                   <input
                     className="search"
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value)
+                      clearFieldError('email')
+                    }}
+                    readOnly={Boolean(editingId)}
+                    aria-readonly={Boolean(editingId)}
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-describedby={fieldErrors.email ? 'user-email-error' : undefined}
                   />
+                  <FieldError id="user-email-error" message={fieldErrors.email} />
                 </label>
-                <label className="field">
-                  <span>Role</span>
+                <label className={`field${fieldErrors.role ? ' is-invalid' : ''}`}>
+                  <span>
+                    Role <em className="req" aria-hidden>*</em>
+                  </span>
                   <select
                     className="select"
                     value={role}
-                    onChange={(e) => setRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      setRole(e.target.value as UserRole | '')
+                      clearFieldError('role')
+                    }}
+                    disabled={Boolean(editingId)}
+                    aria-readonly={Boolean(editingId)}
+                    aria-invalid={Boolean(fieldErrors.role)}
+                    aria-describedby={fieldErrors.role ? 'user-role-error' : undefined}
                   >
-                    {roles.map((r) => (
+                    {!editingId ? (
+                      <option value="">Select role</option>
+                    ) : null}
+                    {(role && !ASSIGNABLE_ROLES.includes(role)
+                      ? [...ASSIGNABLE_ROLES, role]
+                      : ASSIGNABLE_ROLES
+                    ).map((r) => (
                       <option key={r} value={r}>
                         {ROLE_META[r].label}
                       </option>
                     ))}
                   </select>
+                  <FieldError id="user-role-error" message={fieldErrors.role} />
                 </label>
-                <label className="field">
-                  <span>Status</span>
+                <label className={`field${fieldErrors.status ? ' is-invalid' : ''}`}>
+                  <span>
+                    Status <em className="req" aria-hidden>*</em>
+                  </span>
                   <select
                     className="select"
                     value={status}
-                    onChange={(e) => setStatus(e.target.value as UserStatus)}
+                    onChange={(e) => {
+                      setStatus(e.target.value as UserStatus | '')
+                      clearFieldError('status')
+                    }}
+                    aria-invalid={Boolean(fieldErrors.status)}
+                    aria-describedby={fieldErrors.status ? 'user-status-error' : undefined}
                   >
+                    {!editingId ? (
+                      <option value="">Select status</option>
+                    ) : null}
                     <option value="active">Active</option>
                     <option value="invited">Invited</option>
                     <option value="disabled">Disabled</option>
                   </select>
+                  <FieldError id="user-status-error" message={fieldErrors.status} />
                 </label>
-                <label className="field">
-                  <span>Site</span>
-                  <input
-                    className="search"
-                    value={site}
-                    onChange={(e) => setSite(e.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  <span>Phone</span>
+                <label className={`field${fieldErrors.phone ? ' is-invalid' : ''}`}>
+                  <span>
+                    Phone <em className="req" aria-hidden>*</em>
+                  </span>
                   <input
                     className="search"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value)
+                      clearFieldError('phone')
+                    }}
                     placeholder="(614) 555-0100"
+                    aria-invalid={Boolean(fieldErrors.phone)}
+                    aria-describedby={fieldErrors.phone ? 'user-phone-error' : undefined}
                   />
+                  <FieldError id="user-phone-error" message={fieldErrors.phone} />
                 </label>
                 {!editingId ? (
                   <>
-                    <label className="field">
-                      <span>Password</span>
+                    <label className={`field${fieldErrors.password ? ' is-invalid' : ''}`}>
+                      <span>
+                        Password <em className="req" aria-hidden>*</em>
+                      </span>
                       <input
                         className="search"
                         type="password"
                         autoComplete="new-password"
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        onChange={(e) => {
+                          setPassword(e.target.value)
+                          clearFieldError('password')
+                          if (confirmPassword) clearFieldError('confirmPassword')
+                        }}
                         placeholder="At least 6 characters"
+                        aria-invalid={Boolean(fieldErrors.password)}
+                        aria-describedby={
+                          fieldErrors.password ? 'user-password-error' : undefined
+                        }
                       />
+                      <FieldError id="user-password-error" message={fieldErrors.password} />
                     </label>
-                    <label className="field">
-                      <span>Confirm password</span>
+                    <label
+                      className={`field${fieldErrors.confirmPassword ? ' is-invalid' : ''}`}
+                    >
+                      <span>
+                        Confirm password <em className="req" aria-hidden>*</em>
+                      </span>
                       <input
                         className="search"
                         type="password"
                         autoComplete="new-password"
                         value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        onChange={(e) => {
+                          setConfirmPassword(e.target.value)
+                          clearFieldError('confirmPassword')
+                        }}
                         placeholder="Re-enter password"
+                        aria-invalid={Boolean(fieldErrors.confirmPassword)}
+                        aria-describedby={
+                          fieldErrors.confirmPassword
+                            ? 'user-confirm-password-error'
+                            : undefined
+                        }
+                      />
+                      <FieldError
+                        id="user-confirm-password-error"
+                        message={fieldErrors.confirmPassword}
                       />
                     </label>
                   </>
@@ -646,6 +801,7 @@ export function UsersPage() {
                 </p>
               ) : (
                 <p className="trailer-meta" style={{ margin: '0.75rem 0 0' }}>
+                  Email and role cannot be changed after the account is created.
                   To change this user’s password, use Change password on the
                   list row.
                 </p>
@@ -653,11 +809,17 @@ export function UsersPage() {
 
               <div className="form-section">
                 <div className="eyebrow">Role permissions</div>
-                <ul className="perm-list">
-                  {ROLE_META[role].permissions.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
+                {role ? (
+                  <ul className="perm-list">
+                    {ROLE_META[role].permissions.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="trailer-meta" style={{ margin: 0 }}>
+                    Select a role to see its permissions.
+                  </p>
+                )}
               </div>
                 </div>
               <div className="modal-actions">
@@ -769,7 +931,7 @@ export function UsersPage() {
             <div className="modal-body">
             <p className="role-info-lead">
               Roles control what each person can see and do in Smart Yard. Assign
-              a type when you create or edit a user — it is applied at sign-in.
+              a type when you create a user — it is applied at sign-in.
             </p>
             <div className="role-info-list">
               {roles.map((r) => (

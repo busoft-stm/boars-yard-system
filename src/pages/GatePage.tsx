@@ -18,6 +18,8 @@ import {
 import {
   ColumnFilterHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useConfirmDialog } from '../components/ConfirmDialog'
@@ -57,12 +59,11 @@ export function GatePage() {
     gateExitTrailer,
   } = useYard()
   const {
-    devices,
     getDeviceForTrailer,
     unassignDevice,
     setDeviceLifecycle,
   } = useSmartYard()
-  const { pendingRecovery, acknowledgeForTrailer, acknowledge, recordEvent } =
+  const { acknowledgeForTrailer, recordEvent } =
     useGeofence()
   const { success, error: showError } = useSnackbar()
   const { confirm, dialog: confirmDialog } = useConfirmDialog()
@@ -359,8 +360,8 @@ export function GatePage() {
           <div className="eyebrow">Gate operations</div>
           <h1>Gates</h1>
           <p>
-            Manage physical gate lanes, check in inbound trailers from the
-            register, and assign parking after arrival.
+            Configure lanes, check trailers in and out, assign a device, and
+            optionally park after arrival.
           </p>
         </div>
         <div className="page-head-actions">
@@ -434,84 +435,6 @@ export function GatePage() {
           ) : null}
         </div>
       </div>
-
-      {pendingRecovery.length ? (
-        <div className="panel ble-recommend-banner" role="status">
-          <div>
-            <div className="eyebrow">Device recovery · left yard geofence</div>
-            <strong>
-              {pendingRecovery[0]!.trailerNumber}
-              {pendingRecovery[0]!.deviceId
-                ? ` · ${pendingRecovery[0]!.deviceId}`
-                : ''}
-            </strong>
-            <p className="trailer-meta" style={{ margin: '0.25rem 0 0' }}>
-              {pendingRecovery[0]!.detail}
-              {pendingRecovery.length > 1
-                ? ` · +${pendingRecovery.length - 1} more`
-                : ''}
-            </p>
-          </div>
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => acknowledge(pendingRecovery[0]!.id)}
-            >
-              Dismiss
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                void (async () => {
-                  const ev = pendingRecovery[0]!
-                  const device =
-                    ev.deviceId
-                      ? devices.find((d) => d.id === ev.deviceId) ??
-                        getDeviceForTrailer(ev.trailerNumber)
-                      : getDeviceForTrailer(ev.trailerNumber)
-                  try {
-                    if (device) {
-                      await unassignDevice(device.id)
-                      await setDeviceLifecycle(device.id, 'charging')
-                    }
-                    acknowledgeForTrailer(ev.trailerId)
-                    success(
-                      device
-                        ? `${ev.trailerNumber} · ${device.id} → charge bay`
-                        : `${ev.trailerNumber} · recovery acknowledged`,
-                    )
-                  } catch (err) {
-                    showError(
-                      err instanceof Error
-                        ? err.message
-                        : 'Device recovery failed.',
-                    )
-                  }
-                })()
-              }}
-            >
-              Recover device
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                const ev = pendingRecovery[0]!
-                const eligible = exitEligible.find((t) => t.id === ev.trailerId)
-                setExitTrailerId(eligible?.id ?? ev.trailerId)
-                setExitLane(outboundLanes[0]?.name ?? '')
-                setExitError('')
-                setOpenExit(true)
-              }}
-              disabled={!outboundLanes.length}
-            >
-              Open gate exit
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       <div className="stats stats-6">
         <div className="stat frost">
@@ -593,6 +516,20 @@ export function GatePage() {
               Add lane
             </button>
           </div>
+          <TableResetFilters
+            active={filtersAreActive([
+              laneNameFilter,
+              laneDirFilter,
+              laneStatusFilter,
+              laneNoteFilter,
+            ])}
+            onReset={() => {
+              setLaneNameFilter('all')
+              setLaneDirFilter('all')
+              setLaneStatusFilter('all')
+              setLaneNoteFilter('all')
+            }}
+          />
           <table>
             <thead>
               <tr>
@@ -720,6 +657,12 @@ export function GatePage() {
             totalPages={lanePagination.totalPages}
             rangeStart={lanePagination.rangeStart}
             rangeEnd={lanePagination.rangeEnd}
+            filtersActive={filtersAreActive([
+              laneNameFilter,
+              laneDirFilter,
+              laneStatusFilter,
+              laneNoteFilter,
+            ])}
           />
         </div>
       ) : (
@@ -729,6 +672,26 @@ export function GatePage() {
               <h2>Live gate queue</h2>
             </div>
             <div className="table-wrap table-wrap-filters">
+              <TableResetFilters
+                active={filtersAreActive([
+                  timeFilter,
+                  dirFilter,
+                  trailerFilter,
+                  carrierFilter,
+                  laneFilter,
+                  sealFilter,
+                  statusFilter,
+                ])}
+                onReset={() => {
+                  setTimeFilter('all')
+                  setDirFilter('all')
+                  setTrailerFilter('all')
+                  setCarrierFilter('all')
+                  setLaneFilter('all')
+                  setSealFilter('all')
+                  setStatusFilter('all')
+                }}
+              />
               <table>
                 <thead>
                   <tr>
@@ -882,6 +845,15 @@ export function GatePage() {
                 totalPages={pagination.totalPages}
                 rangeStart={pagination.rangeStart}
                 rangeEnd={pagination.rangeEnd}
+                filtersActive={filtersAreActive([
+                  timeFilter,
+                  dirFilter,
+                  trailerFilter,
+                  carrierFilter,
+                  laneFilter,
+                  sealFilter,
+                  statusFilter,
+                ])}
               />
             </div>
           </div>

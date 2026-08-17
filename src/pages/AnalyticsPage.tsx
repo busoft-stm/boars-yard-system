@@ -7,6 +7,8 @@ import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useSnackbar } from '../components/Snackbar'
@@ -455,6 +457,18 @@ export function AnalyticsPage() {
             Incident rate = temp / reefer issues while on site
           </span>
         </div>
+        <TableResetFilters
+          active={filtersAreActive([
+            carrierFilter,
+            incidentsFilter,
+            rateFilter,
+          ])}
+          onReset={() => {
+            setCarrierFilter('all')
+            setIncidentsFilter('all')
+            setRateFilter('all')
+          }}
+        />
         <table>
           <thead>
             <tr>
@@ -549,6 +563,11 @@ export function AnalyticsPage() {
           totalPages={carrierPagination.totalPages}
           rangeStart={carrierPagination.rangeStart}
           rangeEnd={carrierPagination.rangeEnd}
+          filtersActive={filtersAreActive([
+            carrierFilter,
+            incidentsFilter,
+            rateFilter,
+          ])}
         />
       </div>
 

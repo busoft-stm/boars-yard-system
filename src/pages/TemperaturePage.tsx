@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   SITE,
+  MVP_TELEMETRY_SOURCES,
   TELEMETRY_SOURCE_META,
   deriveTelemetrySource,
   formatDefaultSetpointRange,
   isThermoKingConnected,
+  trailerLocationLabel,
   type TempStatus,
-  type TelemetrySource,
 } from '../data/trailers'
 import { formatDwellShort } from '../utils/usFormat'
 import { OwnBadge, StatusBadge, formatTemp } from '../components/Badges'
@@ -17,6 +18,8 @@ import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { Pagination, usePagination } from '../components/Pagination'
 import { useSnackbar } from '../components/Snackbar'
@@ -92,7 +95,7 @@ export function TemperaturePage() {
   const locationOptions = useMemo(
     () =>
       uniqueOptions(
-        trailers.map((t) => t.slot ?? t.dockDoor ?? 'Gate'),
+        trailers.map((t) => trailerLocationLabel(t)),
       ),
     [trailers],
   )
@@ -105,7 +108,7 @@ export function TemperaturePage() {
 
   const sourceOptions = useMemo(
     () =>
-      (Object.keys(TELEMETRY_SOURCE_META) as TelemetrySource[]).map((src) => ({
+      MVP_TELEMETRY_SOURCES.map((src) => ({
         value: src,
         label: TELEMETRY_SOURCE_META[src],
       })),
@@ -138,7 +141,7 @@ export function TemperaturePage() {
             if (t.number !== trailerFilter.slice(4)) return false
           }
         }
-        const loc = t.slot ?? t.dockDoor ?? 'Gate'
+        const loc = trailerLocationLabel(t)
         if (locationFilter !== 'all' && loc !== locationFilter) return false
         if (statusFilter !== 'all' && t.tempStatus !== statusFilter) return false
         if (
@@ -197,7 +200,7 @@ export function TemperaturePage() {
 
   const fuelTrendNote =
     coldChainStats.lowFuelAlerts > 0
-      ? `${coldChainStats.lowFuelAlerts} below 25% — schedule top-off before dock`
+      ? `${coldChainStats.lowFuelAlerts} below 25% — schedule top-off`
       : coldChainStats.fuelMonitoring > 0
         ? `${Math.round((coldChainStats.fuelMonitoring / c.onSite) * 100)}% fuel telemetry cover`
         : 'Limited fuel data on carrier units'
@@ -222,13 +225,12 @@ export function TemperaturePage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Cold Chain Monitoring</div>
+          <div className="eyebrow">Actual vs setpoint</div>
           <h1>Cold Chain Monitoring</h1>
           <p>
-            BH reefers stream setpoint, fuel, and alarms from{' '}
-            <strong>Thermo King TracKing</strong>. Carrier units use Lynx or
-            manual checks until a feed is connected. Exceptions and the walk
-            queue use the same readings.
+            Compare actual temperature to the setpoint range. Watch fuel,
+            reefer alarms, and feed status. Sync TracKing when you need a
+            fresh read.
           </p>
         </div>
         <div className="page-head-actions">
@@ -319,6 +321,24 @@ export function TemperaturePage() {
       </div>
 
       <div className="panel table-wrap table-wrap-filters">
+        <TableResetFilters
+          active={filtersAreActive([
+            trailerFilter,
+            locationFilter,
+            statusFilter,
+            sourceFilter,
+            fuelFilter,
+            updatedFilter,
+          ])}
+          onReset={() => {
+            setTrailerFilter('all')
+            setLocationFilter('all')
+            setStatusFilter('all')
+            setSourceFilter('all')
+            setFuelFilter('all')
+            setUpdatedFilter('all')
+          }}
+        />
         <table>
           <thead>
             <tr>
@@ -407,7 +427,7 @@ export function TemperaturePage() {
                       </div>
                     ) : null}
                   </td>
-                  <td className="mono">{t.slot ?? t.dockDoor ?? 'Gate'}</td>
+                  <td className="mono">{trailerLocationLabel(t)}</td>
                   <td>
                     <div className="temp-cell">
                       <span className="temp-main">{formatTemp(t.actual)}</span>
@@ -451,6 +471,14 @@ export function TemperaturePage() {
           totalPages={pagination.totalPages}
           rangeStart={pagination.rangeStart}
           rangeEnd={pagination.rangeEnd}
+          filtersActive={filtersAreActive([
+            trailerFilter,
+            locationFilter,
+            statusFilter,
+            sourceFilter,
+            fuelFilter,
+            updatedFilter,
+          ])}
         />
       </div>
     </div>

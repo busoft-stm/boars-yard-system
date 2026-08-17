@@ -1,0 +1,299 @@
+YARD INFRASTRUCTURE — FIXED SITE ASSETS
+=======================================
+
+Documentation for the Yard Infrastructure module in the Boar's Head Smart Yard
+mock (yard-temp-mock).
+
+
+WHAT IS IT?
+-----------
+
+Yard Infrastructure acts as the automation layer of the Smart Yard platform.
+By continuously monitoring RFID readers, BLE anchors, dock sensors, GPS
+coverage nodes, and edge gateways, it automatically detects trailer movements,
+infrastructure events, and operational changes, providing real-time visibility
+and reducing manual intervention across Gate, Yard, and Dock operations.
+
+It is the set of fixed, site-mounted assets that provide identification,
+proximity, backhaul, and coverage across the yard — not units that ride on
+trailers.
+
+Asset inventory appears as named devices with kinds such as RFID / gate
+readers, BLE anchors, edge gateways, dock sensors, and GPS coverage nodes.
+IDs are site asset codes (e.g. RF-G1, BA-A1, GW-N, INF-*).
+
+Supported infrastructure kinds
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Kind key          Label                 Role on site
+  ----------------- --------------------- ------------------------------------------
+  rfid_reader       RFID reader           Fixed RFID read points in the yard
+  gate_reader       Gate reader           IN / OUT / flex lane identity at gate
+  ble_anchor        BLE anchor            Zone/slot proximity for Trailer Devices
+  edge_gateway      Edge gateway          Backhaul for BLE, RFID, dock sensors
+  dock_sensor       Dock sensor           Door occupancy / seal context
+  gps_coverage      GPS coverage node     RTK / assist coverage by zone
+
+Status (link health)
+~~~~~~~~~~~~~~~~~~~~
+
+  Status      Meaning
+  ----------- --------------------------------------
+  online      Reporting normally
+  degraded    Elevated latency / partial coverage
+  offline     Not heard recently
+
+It is NOT Trailer Devices inventory (USD-* rechargeable trailer-mounted
+units). Those live under Trailer Devices (/devices). Infrastructure stays
+fixed to zones (Gate, A–D, Dock); Trailer Devices move with the trailer.
+
+
+WHY IT IS?
+----------
+
+Fixed infrastructure provides:
+
+  1. Reliable gate identity (RFID / gate readers on lanes)
+  2. Zone BLE proximity so trailer-mounted BLE can recommend parking slots
+  3. Edge backhaul so yard telemetry reaches Smart Yard without trailer-only LTE
+  4. Dock occupancy sensing complementary to dock workflow
+  5. GPS assist coverage so Trailer Device GPS geofence/location stays accurate
+
+Why this approach for Boar's Head:
+
+  - Separates site electronics from trailer-mounted USD-* pool
+  - Lets ops see which zones have healthy anchors / gateways
+  - Supports Yards BLE recommend → confirm without inventing parking from GPS alone
+  - Demo / presales clarity: “infrastructure stays; devices travel”
+
+
+WHERE IT IS USED?
+-----------------
+
+  Surface                              Path / area
+  ------------------------------------ ----------------------------------------------------------
+  Yard Infrastructure (primary)        /infrastructure · sidebar "Infrastructure"
+                                       KPI strip, filterable asset table, site map view,
+                                       Install device, detail inspector
+
+  Yards map                            /map
+                                       BLE anchors by zone; live GPS + BLE recommend using
+                                       anchors + Trailer Device BLE capability
+
+  Gates                                /gate
+                                       Gate readers back lane check-in / RFID identity
+
+  Docks                                /dock
+                                       Dock sensors relate to door occupancy context
+
+  Dashboard / analytics                / · /analytics
+                                       Network online counts; BLE anchors online KPI
+
+  Data / state                         src/data/smartEnterprise.ts
+                                       YardInfraAsset · BleAnchor · seedInfraAssets ·
+                                       seedBleAnchors · INFRA_KIND_META
+                                       src/smart/SmartYardContext.tsx
+                                       infra + bleAnchors in-memory; installInfraDevice
+                                       src/pages/YardInfrastructurePage.tsx
+                                       UI
+
+Related but separate:
+
+  Trailer Devices (/devices)
+  Mobile USD-* units assigned to trailers — capabilities RFID · GPS · BLE · temp ·
+  fuel · LTE/5G. See Trailer_Devices.txt
+
+  Gates / Yards / Docks
+  Operational workflow that consumes infrastructure signals. See Gates_Yards_Docks.txt
+
+
+HOW IT IS WORKING?
+------------------
+
+Data flow (mock)
+~~~~~~~~~~~~~~~~
+
+  seedInfraAssets + seedBleAnchors (smartEnterprise.ts)
+          |
+          v
+   SmartYardContext (in-memory React state)
+          |
+          +-- YardInfrastructurePage  → table / map / install / inspect
+          +-- YardMapPage             → BLE anchors by zone · recommend slot
+          +-- computeSmartKpis        → bleAnchorsOnline / bleAnchorsTotal
+          +-- Gate / Dock UIs         → operational consumers of coverage
+
+Trailer Devices (USD-*) are a parallel inventory in the same context.
+Infrastructure does not get “assigned” to a trailer; Trailer Devices do.
+
+How Trailer Device capabilities use infrastructure
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Trailer Device cap     Needs site infrastructure
+  ---------------------- --------------------------------------------------
+  RFID                   Gate / yard RFID readers for fast ID at check-in
+  BLE                    BLE anchors for slot confidence / proximity
+  GPS                    GPS coverage nodes assist yard geofence accuracy
+  LTE/5G                 Can work standalone; edge gateways still backhaul
+                         RFID / BLE / dock sensors that have no cellular path
+  Temp / Fuel            OEM / device telemetry (not infra kinds above)
+
+Core operations
+~~~~~~~~~~~~~~~
+
+  Browse / filter
+    Search name, zone, location, note; column filters for kind, status, etc.
+
+  Table vs map view
+    Table: sortable/filterable inventory
+    Map: dots on yard canvas by kind color; click opens detail
+
+  Inspect
+    Kind, status, zone, location, last seen, note, map x/y %
+
+  Install device
+    Creates YardInfraAsset (id INF-*); if kind = ble_anchor also adds BleAnchor
+    Default status = online; random map position in mock
+
+ID format
+~~~~~~~~~
+
+  Seeded examples: RF-G1, BA-A1, GW-N, DS-1, GPS-1
+  New installs:    INF-{base36 timestamp}
+  BLE anchors share the same id in both infra[] and bleAnchors[] when installed
+  as ble_anchor
+
+
+INVENTORY TABLE COLUMNS
+-----------------------
+
+Module: Yard Infrastructure (YardInfrastructurePage)
+
+  Column         Source field(s)     Description
+  -------------- ------------------- -----------------------------------------------
+  Name           name                Display label (e.g. Gate RFID reader · Lane 1)
+  Kind           kind                One of INFRA_KIND_META labels
+  Zone           zone                Gate · A–D · Dock (site layout)
+  Location       location            Sub-location / slot range hint
+  Status         status              online · degraded · offline
+  Last seen      lastSeen            Freshness of last heartbeat
+  Note           note                Ops note (coverage, firmware, lane role)
+
+Detail / map modal fields
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Field           Source
+  --------------- ------------------------
+  Kind            kind → INFRA_KIND_META
+  Status          status
+  Zone            zone
+  Location        location
+  Last seen       lastSeen
+  Map position    x%, y% on yard canvas
+  Note            note
+
+
+INSTALL DEVICE FORM
+-------------------
+
+Modal: Install device
+
+  Field      Required   Notes
+  ---------- ---------- -----------------------------------
+  Name       Yes        Free-text label
+  Kind       Yes        InfraKind select
+  Zone       Yes        Gate · A · B · C · D · Dock
+  Location   No         Defaults to zone if empty
+  Note       No         Stored on asset
+
+Installing kind = ble_anchor also appends a BleAnchor with coverageM ≈ 28
+and slotHint = location.
+
+
+KPI STRIP
+---------
+
+  RFID readers          Count kind = rfid_reader
+  BLE anchors online    kpis.bleAnchorsOnline / kpis.bleAnchorsTotal
+  Edge gateways         Count kind = edge_gateway
+  Gate readers          Count kind = gate_reader
+  Dock sensors          Count kind = dock_sensor
+  GPS nodes             Count kind = gps_coverage
+  Network               online count / total infra assets
+
+
+SEED FLEET (MOCK)
+-----------------
+
+BLE anchors (also mirrored as ble_anchor rows in infra)
+  BA-A1 / A-North · BA-A2 / A-South · BA-B1 · BA-C1 (degraded) ·
+  BA-D1 · BA-DOCK · BA-GATE
+
+Other assets
+  RF-G1, RF-G2 gate readers · RF-G3 RFID (OUT, degraded)
+  GW-N, GW-S edge gateways
+  DS-1, DS-2 dock sensors
+  GPS-1, GPS-2 coverage nodes (GPS-2 degraded)
+
+
+RELATIONSHIP TO TRAILER FLOW
+----------------------------
+
+  Gate check-in
+    Gate readers / RFID → identity; Trailer Device may also carry RFID/LTE
+
+  Yards parking
+    Trailer Device GPS → yard location / geofence
+    Trailer Device BLE + site BLE anchors → slot recommend (≥85%) → operator Confirm
+
+  Docks
+    Dock sensors support door occupancy narrative; assign still via Dock UI
+
+  Gate exit
+    Leave geofence + recover Trailer Device to cage; infrastructure stays installed
+
+
+SEQUENCE (INFRA + TRAILER DEVICE)
+---------------------------------
+
+  Site infra (fixed)              Trailer Device (mobile USD-*)
+  -----------------------         --------------------------------
+  Always on zone / lane           Assigned at gate check-in
+  BLE anchors · readers           Capabilities enable / gate features
+  Edge gateway backhaul           LTE may dual-path telemetry
+  Stays after Departed            Unassigned → charging on exit
+
+
+SUMMARY
+-------
+
+  Yard Infrastructure = automation layer of Smart Yard (fixed readers, anchors,
+  sensors, gateways) — continuously monitors site devices, auto-detects trailer
+  movements / infra events / ops changes, and reduces manual intervention across
+  Gate, Yard, and Dock.
+
+  Trailer Devices     = mobile capability layer on the trailer (USD-*).
+
+  Together they power Gate identity, Yard BLE slot assist, GPS geofence, and
+  Dock occupancy context — without mixing inventory models.
+
+
+YARD INFRASTRUCTURE V2 — OPS CENTER
+-----------------------------------
+
+  Path:   /infrastructure
+  Sidebar: Infrastructure
+  Page:   YardInfrastructureV2Page.tsx
+  Classic (hidden): /infrastructure-old (YardInfrastructurePage.tsx)
+
+  Single-page Operations Center with:
+    KPIs + filters (always visible)
+    Tabs:
+      1. Device inventory
+      2. Infrastructure map (+ device details / coverage)
+      3. Trailer movements
+      4. Infrastructure alerts
+    Automation overview (below tabs)
+
+  Shared state: SmartYardContext infra + infraMovements + infraAlerts
+  Seeds: seedInfraAssets (enriched) · seedInfraAutoMovements · seedInfraAlerts

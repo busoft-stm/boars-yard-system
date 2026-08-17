@@ -1,0 +1,293 @@
+TRAILER DEVICES — CAPABILITY-BASED ARCHITECTURE
+================================================
+
+Documentation for the Trailer Devices module in the Boar's Head Smart Yard
+mock (yard-temp-mock).
+
+
+WHAT IS IT?
+-----------
+
+A Trailer Device is a rechargeable, trailer-mounted unit (inventory IDs like
+USD-1001). Device Type is used only for hardware classification and inventory.
+All application functionality is driven by the capabilities assigned to each
+device — not by the device type itself.
+
+Supported capabilities
+~~~~~~~~~~~~~~~~~~~~~~
+
+  Capability                Platform features enabled
+  ------------------------- ------------------------------------------------------
+  RFID                      Trailer identification and gate automation
+  GPS                       Real-time location, movement tracking, geofencing
+  BLE                       Exact slot positioning and proximity detection
+  Temperature Monitoring    Cold-chain monitoring and temperature alerts
+  Fuel Monitoring           Reefer fuel level and low-fuel alerts
+  LTE/5G                    Real-time telemetry with the Smart Yard platform
+
+Each device can support one or more capabilities depending on the hardware.
+Suggested defaults appear when you pick a Device Type; you can still toggle
+capabilities freely (multi-vendor / mixed SKUs).
+
+Device types (classification only)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Type key        Label           Suggested capabilities (editable)
+  --------------- --------------- ------------------------------------------
+  unified         Unified         RFID · GPS · BLE · temp · fuel · LTE/5G
+  locator         Locator         RFID · GPS · BLE · LTE/5G
+  gps_tracker     GPS Tracker     GPS · LTE/5G
+  accessory       Accessory pack  RFID · BLE
+
+It is NOT fixed yard infrastructure (gate readers, BLE anchors, gateways).
+Those live under Yard Infrastructure.
+
+Lifecycle states
+~~~~~~~~~~~~~~~~
+
+  Lifecycle      Meaning
+  -------------- --------------------------------------
+  available      In cage / pool, ready to assign
+  assigned       Mapped to a trailer
+  in_use         Active on a trailer in yard ops
+  charging       On charge bay
+  maintenance    Ops bench / repair
+  lost           Missing; assignment blocked
+  retired        Removed from fleet
+
+
+WHY IT IS?
+----------
+
+Capability-based architecture provides:
+
+  1. Support for multiple hardware vendors and models
+  2. Automatic feature enablement based on assigned device capabilities
+  3. Simplified onboarding of new device types without changing app architecture
+  4. Correct smart alerts / exceptions (only for capabilities the device has)
+  5. Coverage KPIs (GPS, BLE, temp, fuel, RFID, connected) for operations
+
+Why this approach for Boar's Head:
+
+  - One attachment workflow at gate
+  - Inventory and lifecycle for rechargeable units
+  - Replaces fragmented legacy accessories (separate RFID / BLE / modem rows)
+  - Demo / presales clarity across mixed hardware fleets
+
+
+WHERE IT IS USED?
+-----------------
+
+  Surface                              Path / area
+  ------------------------------------ ----------------------------------------------------------
+  Trailer Devices (primary)            /devices · sidebar "Trailer Devices"
+                                       Inventory table, register/edit with capability picker,
+                                       assign/unassign, lifecycle, detail inspector
+
+  Trailers                             /trailers · Register/Edit trailer → Device mapping
+                                       Map one available (or currently mapped) Trailer Device
+                                       to a trailer
+
+  Trailer detail                       /trailer/:id
+                                       Assigned device + capability checklist (✔ / ✖);
+                                       temp/fuel intelligence gated by capabilities
+
+  Yards map                            /map
+                                       Live GPS / BLE confidence when those capabilities exist
+
+  Analytics                            /analytics
+                                       Capability coverage KPIs (% of assigned trailers
+                                       supporting each feature)
+
+  Notifications / smart alerts         App shell, Command Center
+                                       Temp / fuel / GPS / BLE / LTE alerts only when the
+                                       assigned device has that capability
+
+  Exceptions                           /exceptions
+                                       Temp / fuel / reefer issues gated the same way
+
+  Data / state                         src/data/smartEnterprise.ts
+                                       seedDevice() helper builds 18 USD-* units across
+                                       Unified / Locator / GPS Tracker / Accessory classes,
+                                       multi-vendor hardware models, serial/RFID/IMEI,
+                                       and capability-aligned sensor status
+                                       src/smart/SmartYardContext.tsx
+                                       Seed data + in-memory runtime ops
+
+Related but separate:
+
+  Yard Infrastructure (/infrastructure)
+  Fixed site assets (readers, anchors, gateways), not trailer-mounted inventory.
+  See Yard_Infrastructure.txt
+
+
+HOW IT IS WORKING?
+------------------
+
+Data flow (mock)
+~~~~~~~~~~~~~~~~
+
+  seedUnifiedDevices (smartEnterprise.ts)
+          |
+          v
+   SmartYardContext (in-memory React state)
+          |
+          +-- DevicesPage   → register / edit (type + model + capabilities)
+          +-- TrailersPage  → map device on trailer save
+          +-- TrailerDetail → assigned device + capability checklist
+          +-- Analytics     → capability coverage KPIs
+          +-- smartAlerts   → filterSmartAlertsByCapabilities(...)
+          +-- Exceptions    → issuesForTrailer(..., device)
+
+Runtime state for Trailer Devices is in-memory via SmartYardContext (seeded
+from seedUnifiedDevices). It is not the legacy Dexie db.devices accessory
+table.
+
+Assignment → feature enablement
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When a device is assigned to a trailer, the platform enables only features
+supported by that device's capabilities:
+
+  RFID → identity / gate automation surfaces
+  GPS  → location, geofence, GPS offline alerts
+  BLE  → slot proximity / BLE offline alerts
+  Temp → cold-chain alerts and temperature exceptions
+  Fuel → fuel monitoring and low-fuel alerts
+  LTE  → connected telemetry / device-offline signaling
+
+Core operations
+~~~~~~~~~~~~~~~
+
+  Register
+    Auto-generates next USD-* ID; captures Device Type, Device Model,
+    Hardware Serial, Firmware, Connectivity profile, Device Capabilities,
+    RFID EPC (if RFID), IMEI (if LTE), cage location, notes;
+    lifecycle = available
+
+  Edit
+    Updates type, model, connectivity, capabilities, identity, notes;
+    Device ID stays read-only. Sensor status becomes N/A for removed caps.
+
+  Assign to trailer
+    Sets assignedTrailer + trailerId; features follow capabilities
+
+  Unassign
+    Returns device to available pool
+
+  Lifecycle change
+    Available / charging / maintenance / lost / retired (with guards)
+
+ID format
+~~~~~~~~~
+
+  Pattern:     USD-{n}  (e.g. USD-1015)
+  Next number: max existing USD-* numeric suffix + 1
+  User cannot edit Device ID on register/edit
+
+
+INVENTORY TABLE COLUMNS
+-----------------------
+
+Module: Trailer Devices (DevicesPage)
+
+  Column         Source field(s)                    Description
+  -------------- ---------------------------------- -----------------------------------------------
+  Device ID      id                                 Auto-assigned inventory ID (USD-*)
+  Trailer        assignedTrailer (+ trailerId link) Mapped trailer number, or — if unassigned
+  Lifecycle      lifecycle                          Available / Assigned / In use / Charging /
+                                                    Maintenance / Lost / Retired
+  Connectivity   connectivity                       Link health: online · degraded · offline
+  Battery        batteryPct                         Charge percent; low battery (<20%) highlighted
+  Actions        —                                  Edit; Assign to trailer (if assignable);
+                                                    Unassign (if mapped)
+
+Detail panel (inspector) fields
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Field                          Source
+  ------------------------------ ------------------------------------
+  Device ID · trailer            id, assignedTrailer
+  Device type · model            deviceType, hardwareModel
+  Capabilities checklist         capabilities (✔ / ✖ for all six)
+  Connectivity profile           connectivityProfile (LTE / 5G / …)
+  Link health                    connectivity
+  Serial / RFID EPC / IMEI       serialNumber, rfidTagId, imei
+  Battery · health · firmware    batteryPct, healthScore, firmwareVersion
+  Sensor statuses                Only shown when capability is present
+  History                        deviceHistory events for this device
+
+
+REGISTER / EDIT FORM FIELDS
+---------------------------
+
+Modal: Register device or Edit device
+
+  Field                 Required              Notes
+  --------------------- --------------------- -----------------------------------
+  Device type           Yes                   Classification only; suggests caps
+  Device model          Yes                   Hardware / SKU string (e.g. BH-USD-X1)
+  Device ID             Auto (read-only)      Next USD-*
+  Hardware serial       Yes                   Prefills SN-BH-######
+  Firmware version      No                    Default 3.4.2
+  Connectivity          Yes                   LTE · 5G · LTE/5G · Wi‑Fi · None
+  Device capabilities   ≥1 required           Independent checkboxes
+  On-device RFID EPC    If RFID selected      Hidden when RFID off
+  LTE modem IMEI        If LTE selected       Shown when LTE/5G capability on
+  Cage location         No                    Default: Device cage · Gate
+  Notes                 No                    Stored as registerNote
+
+Changing Device Type resets suggested capabilities and default model; you can
+still customize before submit.
+
+
+TRAILER DETAILS
+---------------
+
+Assigned Device: e.g. USD-1001
+
+Capabilities checklist example:
+
+  ✔ RFID
+  ✔ GPS
+  ✔ BLE
+  ✔ Temperature Monitoring
+  ✖ Fuel Monitoring
+  ✔ LTE/5G
+
+Temperature / fuel risk scores show "Not supported" when the capability is
+missing.
+
+
+DASHBOARD & ANALYTICS — COVERAGE KPIs
+------------------------------------
+
+Coverage = percent of assigned trailers whose device includes the capability:
+
+  GPS Coverage
+  BLE Coverage
+  Temperature Monitoring Coverage
+  Fuel Monitoring Coverage
+  RFID Coverage
+  Connected Device Coverage (LTE/5G)
+
+
+SMART ALERTS
+------------
+
+Alert types are filtered by assigned device capabilities:
+
+  Temperature Alert / Reefer Alarm  → requires temperature
+  Fuel Alert                        → requires fuel
+  GPS Offline / Left Geofence       → requires gps
+  BLE Offline                       → requires ble
+  Device Offline                    → requires lte (when device context known)
+
+Battery low and excess dwell remain un-gated (not capability-specific).
+
+
+TRAILER FORM — DEVICE MAPPING
+-----------------------------
+
+On register/edit trailer, map one Unified Trailer Device from SmartYard inventory
+(available pool + currently mapped). Legacy Dexie accessory devices are not used.

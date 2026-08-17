@@ -94,7 +94,7 @@ Full site access · Configure & support
 - Trailer / TracKing mapping
 
 
-Gate
+Gate Clerk
 ----
 Check-in & check-out
 
@@ -227,7 +227,7 @@ Excursion?
 SLIDE 7 — GATE
 ==============
 
-Gate — Identity, Check-in & Exit
+Gate Clerk — Identity, Check-in & Exit
 
 Uses Oracle OTM identity — no second shipment list. Appointment sync can
 follow later.
@@ -349,8 +349,10 @@ Site Lead — Optional Oversight
 Analytics, Reports, and Insights are not in the first release.
 
 Dashboard
-- Trailers on site · Excursions · Open exceptions · Low fuel · Ownership ·
-  SLA status
+- Trailers on site · Occupancy · Excursions · Open exceptions · Low fuel
+- Cold Chain: In range / Warming / Excursion / No signal
+- TracKing connected · Reefer alarms · QA holds
+- Exception ownership · SLA status · Unassigned / overdue
 
 Actions
 - Review performance · Identify overdue items · Escalate missed response times

@@ -64,7 +64,7 @@ Platform Admin
   Full access. Every Gate, Yard Ops, and QA action, plus users and
   integrations.
 
-Gate
+Gate Clerk
   Check trailers in and out. Match Oracle OTM. Assign / return the device.
 
 Yard Ops
@@ -129,7 +129,7 @@ Does not command the reefer.
 SLIDE 7 — GATE
 ==============
 
-Gate — in and out
+Gate Clerk — in and out
 
 Uses Oracle OTM identity. No second shipment list.
 
@@ -186,9 +186,11 @@ Site Lead — optional oversight
 
 Analytics, Reports, and Insights are out of the first release.
 
-- Dashboard: on site, excursions, open exceptions, low fuel
+- Dashboard: on site, occupancy, excursions, open exceptions, low fuel
+- Cold Chain status: In range / Warming / Excursion / No signal
+- TracKing connected, reefer alarms, QA holds
 - Jump to Cold Chain, Exceptions, Gates, Yards
-- See who owns the open exception
+- See who owns the open exception (unassigned vs overdue SLA)
 - Escalate if response time is missed
 - Does not set up feeds or close inspections as the main job
 

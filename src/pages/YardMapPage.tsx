@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { type Zone, type YardZoneDef, canStageOutboundFromYard, trailerNeedsDock } from '../data/trailers'
+import { type Zone, type YardZoneDef, canStageOutboundFromYard, displayYardStatus } from '../data/trailers'
 import { formatDwellShort } from '../utils/usFormat'
 import { StatusBadge, formatTemp } from '../components/Badges'
 import {
@@ -14,13 +14,7 @@ import {
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { AssignSlotModal } from '../components/AssignSlotModal'
 import { useSnackbar } from '../components/Snackbar'
-import { useSmartYard } from '../smart/SmartYardContext'
 import { useYard } from '../yard/YardContext'
-import { useGeofence } from '../geofence/GeofenceContext'
-
-function shortGps(lat: number, lng: number) {
-  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`
-}
 
 export function YardMapPage() {
   const navigate = useNavigate()
@@ -35,105 +29,12 @@ export function YardMapPage() {
     updateZone,
     setZoneStatus,
     addParkingSlots,
-    availableParkingSlots,
-    assignParkingSlot,
     stageOutboundFromYard,
   } = useYard()
-  const {
-    devices,
-    bleAnchors,
-    getDeviceForTrailer,
-    gpsTrackForTrailer,
-    applyBleProximitySlot,
-  } = useSmartYard()
   const { success, error: showError } = useSnackbar()
   const { confirm, dialog: confirmDialog } = useConfirmDialog()
-  const {
-    pendingRecovery,
-    unacknowledged,
-    acknowledge,
-    simulateEnter,
-    simulateLeave,
-  } = useGeofence()
-  const bleAutoRan = useRef(false)
-  const enterPrompt = useMemo(
-    () =>
-      unacknowledged.find(
-        (e) => e.type === 'enter_yard' && !e.needsDeviceRecovery,
-      ) ?? null,
-    [unacknowledged],
-  )
-  const [bleRecommend, setBleRecommend] = useState<{
-    deviceId: string
-    trailerId: string
-    trailerNumber: string
-    slot: string
-    confidence: number
-  } | null>(null)
-  const [bleBusy, setBleBusy] = useState(false)
 
-  useEffect(() => {
-    if (bleRecommend || bleAutoRan.current) return
-    const pending = devices.find(
-      (d) =>
-        d.trailerId &&
-        d.assignedTrailer &&
-        d.bleSuggestedSlot &&
-        d.bleSuggestedSlot !== d.currentLocation &&
-        d.capabilities.includes('ble') &&
-        (d.slotConfidence ?? 0) >= 85,
-    )
-    if (!pending?.trailerId || !pending.bleSuggestedSlot || !pending.assignedTrailer)
-      return
-
-    const targetSlot = pending.bleSuggestedSlot
-    const free = availableParkingSlots.some((s) => s.label === targetSlot)
-    if (!free) return
-
-    bleAutoRan.current = true
-    setBleRecommend({
-      deviceId: pending.id,
-      trailerId: pending.trailerId,
-      trailerNumber: pending.assignedTrailer,
-      slot: targetSlot,
-      confidence: pending.slotConfidence ?? 90,
-    })
-  }, [devices, availableParkingSlots, bleRecommend])
-
-  async function confirmBleRecommendation() {
-    if (!bleRecommend) return
-    setBleBusy(true)
-    try {
-      await assignParkingSlot({
-        trailerId: bleRecommend.trailerId,
-        slot: bleRecommend.slot,
-      })
-      await applyBleProximitySlot(
-        bleRecommend.deviceId,
-        bleRecommend.slot,
-        bleRecommend.confidence,
-        null,
-      )
-      success(
-        `BLE slot confirmed · ${bleRecommend.trailerNumber} → ${bleRecommend.slot}`,
-      )
-      setBleRecommend(null)
-    } catch (e) {
-      showError(
-        e instanceof Error ? e.message : 'Could not confirm BLE slot.',
-      )
-      bleAutoRan.current = false
-    } finally {
-      setBleBusy(false)
-    }
-  }
-
-  function dismissBleRecommendation() {
-    setBleRecommend(null)
-    // Keep bleAutoRan so we don't re-prompt immediately this session
-  }
-
-  const [zone, setZone] = useState<Zone | 'all' | 'Dock'>('all')
+  const [zone, setZone] = useState<Zone | 'all'>('all')
   const [selected, setSelected] = useState<string | null>('A-14')
   const [zoneModalOpen, setZoneModalOpen] = useState(false)
   const [editingZoneId, setEditingZoneId] = useState<string | null>(null)
@@ -158,14 +59,17 @@ export function YardMapPage() {
   const parking = useMemo(() => {
     return slots.filter((s) => {
       if (s.type !== 'parking') return false
-      if (zone === 'all' || zone === 'Dock') return true
+      if (zone === 'all') return true
       return s.zone === zone
     })
   }, [zone, slots])
 
-  const docks = slots.filter((s) => s.type === 'dock')
   const selectedSlot = selected
-    ? slots.find((s) => s.label === selected || s.id === selected)
+    ? slots.find(
+        (s) =>
+          s.type === 'parking' &&
+          (s.label === selected || s.id === selected),
+      )
     : null
   const selectedTrailer = selectedSlot?.trailerId
     ? getTrailer(selectedSlot.trailerId)
@@ -173,46 +77,11 @@ export function YardMapPage() {
 
   const gateTrailers = trailers.filter((t) => t.status === 'Gate arrived')
 
-  const liveDevices = useMemo(
-    () =>
-      devices.filter(
-        (d) => d.assignedTrailer && d.lifecycle === 'in_use' && d.gpsStatus === 'ok',
-      ),
-    [devices],
-  )
-
-  const bleByZone = useMemo(() => {
-    const map = new Map<
-      string,
-      { online: number; total: number; degraded: number }
-    >()
-    for (const a of bleAnchors) {
-      const cur = map.get(a.zone) ?? { online: 0, total: 0, degraded: 0 }
-      cur.total += 1
-      if (a.status === 'online') cur.online += 1
-      if (a.status === 'degraded') cur.degraded += 1
-      map.set(a.zone, cur)
-    }
-    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b))
-  }, [bleAnchors])
-
-  const selectedDevice = selectedTrailer
-    ? getDeviceForTrailer(selectedTrailer.number)
-    : null
-  const gpsTrack =
-    selectedTrailer && selectedDevice
-      ? gpsTrackForTrailer(selectedTrailer.number)
-      : []
   const lastMovement = selectedTrailer
     ? movements.find((mv) => mv.trailerId === selectedTrailer.id)
     : null
 
-  const visibleZones =
-    zone === 'all'
-      ? parkingZones.map((z) => z.id)
-      : zone === 'Dock'
-        ? []
-        : [zone]
+  const visibleZones = zone === 'all' ? parkingZones.map((z) => z.id) : [zone]
 
   function openCreateZoneModal() {
     setEditingZoneId(null)
@@ -238,7 +107,6 @@ export function YardMapPage() {
       activeZones.some((z) => z.id === preferredZoneId)
         ? preferredZoneId
         : zone !== 'all' &&
-            zone !== 'Dock' &&
             activeZones.some((z) => z.id === zone)
           ? zone
           : (activeZones[0]?.id ?? 'A')
@@ -341,9 +209,8 @@ export function YardMapPage() {
           <div className="eyebrow">Zones & parking slots</div>
           <h1>Yards</h1>
           <p>
-            Create and manage parking zones and slots, assign trailers on the
-            map, and view docks and gate arrivals by occupancy and cold-chain
-            risk.
+            Add parking zones and slots, park or move a trailer on the map,
+            and see occupancy.
           </p>
         </div>
         <div className="btn-row">
@@ -373,91 +240,6 @@ export function YardMapPage() {
           : ''}
       </div>
 
-      {pendingRecovery.length ? (
-        <div className="panel ble-recommend-banner" role="status">
-          <div>
-            <div className="eyebrow">Left yard geofence · recover device</div>
-            <strong>
-              {pendingRecovery[0]!.trailerNumber}
-              {pendingRecovery[0]!.deviceId
-                ? ` · ${pendingRecovery[0]!.deviceId}`
-                : ''}
-            </strong>
-            <p className="trailer-meta" style={{ margin: '0.25rem 0 0' }}>
-              GPS leave event · complete recovery at Gate exit
-            </p>
-          </div>
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => acknowledge(pendingRecovery[0]!.id)}
-            >
-              Dismiss
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => navigate('/gate')}
-            >
-              Go to Gate exit
-            </button>
-          </div>
-        </div>
-      ) : enterPrompt ? (
-        <div className="panel ble-recommend-banner" role="status">
-          <div>
-            <div className="eyebrow">Entered yard geofence</div>
-            <strong>{enterPrompt.trailerNumber} · auto arrival</strong>
-            <p className="trailer-meta" style={{ margin: '0.25rem 0 0' }}>
-              {enterPrompt.detail}
-            </p>
-          </div>
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => acknowledge(enterPrompt.id)}
-            >
-              Acknowledge
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {bleRecommend ? (
-        <div className="panel ble-recommend-banner" role="status">
-          <div>
-            <div className="eyebrow">BLE slot recommendation</div>
-            <strong>
-              {bleRecommend.trailerNumber} · suggest {bleRecommend.slot}
-            </strong>
-            <p className="trailer-meta" style={{ margin: '0.25rem 0 0' }}>
-              GPS places the trailer in yard · BLE confidence{' '}
-              {bleRecommend.confidence}% · operator confirmation required
-            </p>
-          </div>
-          <div className="btn-row">
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={bleBusy}
-              onClick={dismissBleRecommendation}
-            >
-              Dismiss
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={bleBusy}
-              onClick={() => void confirmBleRecommendation()}
-            >
-              {bleBusy ? 'Assigning…' : 'Confirm parking slot'}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       <div className="toolbar">
         <div className="filters">
           <button
@@ -480,13 +262,6 @@ export function YardMapPage() {
               {z.status === 'disabled' ? ' · off' : ''}
             </button>
           ))}
-          <button
-            type="button"
-            className={`chip ${zone === 'Dock' ? 'active' : ''}`}
-            onClick={() => setZone('Dock')}
-          >
-            Docks
-          </button>
         </div>
         <div className="legend">
           <span>
@@ -508,9 +283,8 @@ export function YardMapPage() {
       </div>
 
       <div className="map-layout">
-        <div className="panel map-panel map-panel-geofence">
-          {zone !== 'Dock' &&
-            visibleZones.map((z) => {
+        <div className="panel map-panel">
+          {visibleZones.map((z) => {
               const zoneSlots = parking.filter((s) => s.zone === z)
               const zoneMeta = parkingZones.find((pz) => pz.id === z)
               const disabled = zoneMeta?.status === 'disabled'
@@ -530,9 +304,6 @@ export function YardMapPage() {
                       <span className="map-zone-meta">
                         {zoneSlots.filter((s) => s.trailerId).length}/
                         {zoneSlots.length} occupied
-                        {bleAnchors.filter((a) => a.zone === z).length
-                          ? ` · ${bleAnchors.filter((a) => a.zone === z).length} BLE`
-                          : ''}
                       </span>
                       {zoneMeta ? (
                         <div className="action-icon-row">
@@ -567,36 +338,15 @@ export function YardMapPage() {
                       ) : null}
                     </div>
                   </div>
-                  {bleAnchors.filter((a) => a.zone === z).length ? (
-                    <div className="ble-anchor-strip">
-                      {bleAnchors
-                        .filter((a) => a.zone === z)
-                        .map((a) => (
-                          <span
-                            key={a.id}
-                            className={`ble-anchor-chip ${a.status}`}
-                            title={`${a.label} · ${a.slotHint} · ${a.coverageM}m`}
-                          >
-                            {a.label}
-                          </span>
-                        ))}
-                    </div>
-                  ) : null}
                   <div className="slot-grid">
                     {zoneSlots.map((s) => {
                       const t = s.trailerId ? getTrailer(s.trailerId) : null
                       const tone = t ? t.tempStatus : 'empty'
-                      const slotDevice = t
-                        ? getDeviceForTrailer(t.number)
-                        : null
-                      const gpsLive =
-                        slotDevice?.gpsStatus === 'ok' &&
-                        slotDevice.connectivity !== 'offline'
                       return (
                         <button
                           key={s.id}
                           type="button"
-                          className={`slot ${tone} ${selected === s.label ? 'selected' : ''} ${gpsLive ? 'gps-live' : ''}`}
+                          className={`slot ${tone} ${selected === s.label ? 'selected' : ''}`}
                           onClick={() => setSelected(s.label)}
                           title={
                             t
@@ -617,39 +367,6 @@ export function YardMapPage() {
                 </div>
               )
             })}
-
-          {(zone === 'all' || zone === 'Dock') && (
-            <div className="map-zone">
-              <div className="map-zone-head">
-                <h3>Dock doors</h3>
-                <span>
-                  {docks.filter((s) => s.trailerId).length}/{docks.length} in use
-                </span>
-              </div>
-              <div className="dock-grid">
-                {docks.map((s) => {
-                  const t = s.trailerId ? getTrailer(s.trailerId) : null
-                  const slotDevice = t ? getDeviceForTrailer(t.number) : null
-                  const gpsLive =
-                    slotDevice?.gpsStatus === 'ok' &&
-                    slotDevice.connectivity !== 'offline'
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className={`dock-slot ${t ? t.tempStatus : 'empty'} ${
-                        selected === s.label ? 'selected' : ''
-                      } ${gpsLive ? 'gps-live' : ''}`}
-                      onClick={() => setSelected(s.label)}
-                    >
-                      <strong>{s.label}</strong>
-                      <span>{t ? t.number : 'Open'}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
 
           {zone === 'all' && (
             <div className="map-zone">
@@ -705,9 +422,7 @@ export function YardMapPage() {
                           const t = await stageOutboundFromYard(
                             selectedTrailer.id,
                           )
-                          success(
-                            `${t.number} staged for departure · dock not required`,
-                          )
+                          success(`${t.number} staged for departure.`)
                         } catch (e) {
                           showError(
                             e instanceof Error
@@ -743,15 +458,7 @@ export function YardMapPage() {
                 </div>
                 <div className="kv-item">
                   <label>Yard status</label>
-                  <strong>{selectedTrailer.status}</strong>
-                </div>
-                <div className="kv-item">
-                  <label>Dock workflow</label>
-                  <strong>
-                    {trailerNeedsDock(selectedTrailer)
-                      ? 'Dock required'
-                      : 'Yard → departure'}
-                  </strong>
+                  <strong>{displayYardStatus(selectedTrailer)}</strong>
                 </div>
                 <div className="kv-item">
                   <label>Dwell</label>
@@ -769,39 +476,18 @@ export function YardMapPage() {
                   <label>Seal</label>
                   <strong>{selectedTrailer.seal}</strong>
                 </div>
-                {selectedDevice ? (
-                  <>
-                    <div className="kv-item">
-                      <label>Last movement</label>
-                      <strong>
-                        {lastMovement
-                          ? `${lastMovement.time} · ${lastMovement.to}`
-                          : gpsTrack.at(-1)?.label ?? '—'}
-                      </strong>
-                    </div>
-                    <div className="kv-item">
-                      <label>Arrival</label>
-                      <strong>{selectedTrailer.arrivedAt}</strong>
-                    </div>
-                    <div className="kv-item">
-                      <label>Current zone</label>
-                      <strong>
-                        {selectedDevice.currentLocation}
-                        {selectedDevice.nearbyDock
-                          ? ` · near ${selectedDevice.nearbyDock}`
-                          : ''}
-                      </strong>
-                    </div>
-                    <div className="kv-item">
-                      <label>Slot confidence</label>
-                      <strong>
-                        {selectedDevice.slotConfidence != null
-                          ? `${selectedDevice.slotConfidence}%`
-                          : '—'}
-                      </strong>
-                    </div>
-                  </>
+                {lastMovement ? (
+                  <div className="kv-item">
+                    <label>Last movement</label>
+                    <strong>
+                      {lastMovement.time} · {lastMovement.to}
+                    </strong>
+                  </div>
                 ) : null}
+                <div className="kv-item">
+                  <label>Arrival</label>
+                  <strong>{selectedTrailer.arrivedAt}</strong>
+                </div>
               </div>
             </>
           ) : selectedSlot ? (
@@ -838,133 +524,6 @@ export function YardMapPage() {
             <p>Select a slot to inspect trailer details.</p>
           )}
         </div>
-
-      <section className="panel gps-ble-panel">
-        <div className="panel-head">
-          <h2>GPS &amp; BLE visibility</h2>
-          <span className="panel-meta">
-            {liveDevices.length} live GPS ·{' '}
-            {bleAnchors.filter((a) => a.status === 'online').length}/
-            {bleAnchors.length} BLE anchors
-          </span>
-        </div>
-
-        <div className="gps-ble-body">
-          <p className="gps-geofence-note">
-            GPS provides yard location and geofence enter/leave events. Leave
-            events with an assigned device prompt recovery at Gate exit. BLE
-            recommends a parking slot — operators confirm (confidence ≥85%).
-          </p>
-
-          {selectedTrailer ? (
-            <div className="gps-ble-actions btn-row">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  simulateEnter(selectedTrailer.id)
-                  success(`${selectedTrailer.number} · simulated enter geofence`)
-                }}
-              >
-                Simulate enter geofence
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  simulateLeave(selectedTrailer.id)
-                  success(`${selectedTrailer.number} · simulated leave geofence`)
-                }}
-              >
-                Simulate leave geofence
-              </button>
-            </div>
-          ) : null}
-
-          <div className="gps-ble-grid">
-            <div className="gps-ble-block">
-              <div className="gps-ble-block-head">Live GPS</div>
-              <div className="list">
-                {liveDevices.map((d) => (
-                  <div key={d.id} className="list-item gps-live-row static">
-                    <span className="priority ok" />
-                    <div className="gps-ble-row-copy">
-                      <div className="trailer-id">
-                        {d.assignedTrailer} · {d.id}
-                      </div>
-                      <div className="trailer-meta">
-                        {shortGps(d.lat, d.lng)} · {d.currentLocation}
-                        {d.slotConfidence != null
-                          ? ` · ${d.slotConfidence}% conf`
-                          : ''}
-                        {d.nearbyDock ? ` · dock ${d.nearbyDock}` : ''}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {!liveDevices.length ? (
-                  <div className="gps-ble-empty">No assigned devices reporting GPS</div>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="gps-ble-block">
-              <div className="gps-ble-block-head">BLE anchors by zone</div>
-              <div className="list">
-                {bleByZone.map(([zoneId, stats]) => (
-                  <div key={zoneId} className="list-item static">
-                    <span
-                      className={`priority ${
-                        stats.online === stats.total
-                          ? 'ok'
-                          : stats.online > 0
-                            ? 'warn'
-                            : 'critical'
-                      }`}
-                    />
-                    <div className="gps-ble-row-copy">
-                      <div className="trailer-id">Zone {zoneId}</div>
-                      <div className="trailer-meta">
-                        {stats.online}/{stats.total} online
-                        {stats.degraded
-                          ? ` · ${stats.degraded} degraded`
-                          : ''}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="gps-ble-block">
-              <div className="gps-ble-block-head">
-                Movement history
-                {selectedTrailer ? ` · ${selectedTrailer.number}` : ''}
-              </div>
-              {selectedTrailer && selectedDevice ? (
-                <div className="list">
-                  {gpsTrack.map((pt, i) => (
-                    <div key={`${pt.t}-${i}`} className="list-item static">
-                      <span className="priority ok" />
-                      <div className="gps-ble-row-copy">
-                        <div className="trailer-id">{pt.label}</div>
-                        <div className="trailer-meta">
-                          {pt.t} · {shortGps(pt.lat, pt.lng)} · {pt.zone}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="gps-ble-empty">
-                  Select a parked trailer with a smart device to view its GPS
-                  trail.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
       </div>
 
       {zoneModalOpen ? (

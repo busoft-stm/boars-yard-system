@@ -68,7 +68,7 @@ export const PLAYBOOK_DEFS: Record<PlaybookKind, PlaybookDef> = {
       'Resolve issue',
       'Resume operations',
     ],
-    resumeHint: 'Resume Ready to dock / dock assignment',
+    resumeHint: 'Resume yard parking or outbound staging',
   },
   reefer: {
     kind: 'reefer',
@@ -80,7 +80,7 @@ export const PLAYBOOK_DEFS: Record<PlaybookKind, PlaybookDef> = {
       'Resolve issue',
       'Resume operations',
     ],
-    resumeHint: 'Clear hold and release to dock queue',
+    resumeHint: 'Clear hold and return to yard operations',
     preferQaRole: true,
     setQaHoldOnInspect: true,
   },
@@ -139,11 +139,11 @@ export const PLAYBOOK_DEFS: Record<PlaybookKind, PlaybookDef> = {
     steps: [
       'Generate notification',
       'Assign yard ops',
-      'Plan move / dock',
+      'Plan move / relocate',
       'Resolve dwell',
       'Resume flow',
     ],
-    resumeHint: 'Advance to Ready to dock or relocate',
+    resumeHint: 'Relocate or stage for departure',
   },
   generic: {
     kind: 'generic',

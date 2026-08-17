@@ -13,6 +13,8 @@ import {
   ColumnFilterHeader,
   PlainHeader,
   uniqueOptions,
+  filtersAreActive,
+  TableResetFilters,
 } from '../components/ColumnFilterHeader'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { Pagination, usePagination } from '../components/Pagination'
@@ -85,7 +87,7 @@ const UNIFIED_CAPABILITIES = ALL_SMART_CAPABILITIES.map((key) => ({
       : key === 'gps'
         ? ['Live yard position', 'Geofence alerts', 'Movement trail']
         : key === 'ble'
-          ? ['Dock apron precision', 'Zone crowding', 'Slot confidence scoring']
+          ? ['Slot-level precision', 'Zone crowding', 'Slot confidence scoring']
           : key === 'temperature'
             ? ['Setpoint delta', 'Excursion alerts', 'QA hold correlation']
             : key === 'fuel'
@@ -152,7 +154,6 @@ export function DevicesPage() {
   const {
     devices,
     historyForDevice,
-    assignDeviceToTrailer,
     unassignDevice,
     setDeviceLifecycle,
     installSmartDevice,
@@ -390,25 +391,6 @@ export function DevicesPage() {
     }
   }
 
-  async function handleAssign() {
-    if (!assignDeviceId || !assignTrailerId) return
-    const trailer = trailers.find((t) => t.id === assignTrailerId)
-    if (!trailer) return
-    try {
-      await assignDeviceToTrailer(
-        assignDeviceId,
-        trailer.number,
-        trailer.id,
-        trailer.slot ?? trailer.status,
-      )
-      success(`${assignDeviceId} assigned to ${trailer.number}.`)
-      setAssignDeviceId(null)
-      setSelectedId(assignDeviceId)
-    } catch (err) {
-      showError(err instanceof Error ? err.message : 'Could not assign device.')
-    }
-  }
-
   async function handleUnassign(d: UnifiedSmartDevice) {
     const ok = await confirm({
       title: 'Unassign device',
@@ -472,7 +454,7 @@ export function DevicesPage() {
     <div className="page-enter">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Unified smart trailer devices</div>
+          <div className="eyebrow">Device inventory</div>
           <div className="title-with-info">
             <h1>Trailer Devices</h1>
             <button
@@ -486,9 +468,8 @@ export function DevicesPage() {
             </button>
           </div>
           <p>
-            Capability-based trailer device inventory — register by type and
-            model, assign supported features automatically, and manage lifecycle
-            across vendors.
+            Keep the trailer-device inventory. Assign or unassign a unit at
+            the gate or from this list.
           </p>
         </div>
         <div className="btn-row">
@@ -553,6 +534,22 @@ export function DevicesPage() {
 
       <div className="split devices-split">
         <div className="panel devices-table-panel">
+          <TableResetFilters
+            active={filtersAreActive([
+              q,
+              deviceFilter,
+              trailerFilter,
+              connFilter,
+              lifecycleFilter,
+            ])}
+            onReset={() => {
+              setQ('')
+              setDeviceFilter('all')
+              setTrailerFilter('all')
+              setConnFilter('all')
+              setLifecycleFilter('all')
+            }}
+          />
           <div className="devices-table-scroll table-wrap table-wrap-filters">
           <table className="devices-table">
             <thead>
@@ -690,6 +687,13 @@ export function DevicesPage() {
             totalPages={pagination.totalPages}
             rangeStart={pagination.rangeStart}
             rangeEnd={pagination.rangeEnd}
+            filtersActive={filtersAreActive([
+              q,
+              deviceFilter,
+              trailerFilter,
+              connFilter,
+              lifecycleFilter,
+            ])}
           />
         </div>
 
@@ -1202,7 +1206,13 @@ export function DevicesPage() {
                 className="btn btn-primary"
                 disabled={!assignTrailerId}
                 onClick={() => {
-                  void handleAssign()
+                  if (!assignDeviceId || !assignTrailerId) return
+                  const trailerId = assignTrailerId
+                  const deviceId = assignDeviceId
+                  setAssignDeviceId(null)
+                  navigate(
+                    `/trailers?edit=${encodeURIComponent(trailerId)}&device=${encodeURIComponent(deviceId)}`,
+                  )
                 }}
               >
                 Assign device

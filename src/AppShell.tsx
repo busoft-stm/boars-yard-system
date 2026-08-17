@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   NavLink,
   Navigate,
@@ -11,19 +11,63 @@ import { AccountSettingsModals } from './components/AccountSettingsModals'
 import {
   IconAccount,
   IconException,
-  IconHistory,
   IconNotifications,
   IconSearch,
   ModalCloseBtn,
 } from './components/ActionIcons'
 import { BrandLogo } from './components/BrandLogo'
 import { MaterialIcon } from './components/MaterialIcon'
-import { roleCanAccess } from './data/users'
+import { roleCanAccess, roleHomePath } from './data/users'
 import { useYard } from './yard/YardContext'
 import { useExceptions } from './exceptions/ExceptionsContext'
 import { useNotifications } from './notifications/NotificationsContext'
 import { useSmartYard } from './smart/SmartYardContext'
 import { SMART_ALERT_LABELS } from './data/smartEnterprise'
+import type { Trailer } from './data/trailers'
+
+const SEARCH_RESULT_LIMIT = 8
+
+function trailerMatchRank(t: Trailer, q: string) {
+  const number = t.number.toLowerCase()
+  if (number === q) return 0
+  if (number.startsWith(q)) return 1
+  if (number.includes(q)) return 2
+  const hay =
+    `${t.seal} ${t.slot ?? ''} ${t.fleetAssetId ?? ''} ${t.carrier}`.toLowerCase()
+  if (hay.includes(q)) return 3
+  return -1
+}
+
+function filterTrailerSuggestions(trailers: Trailer[], raw: string) {
+  const q = raw.trim().toLowerCase()
+  if (!q) return []
+  return trailers
+    .map((t) => ({ t, rank: trailerMatchRank(t, q) }))
+    .filter((x) => x.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || a.t.number.localeCompare(b.t.number))
+    .slice(0, SEARCH_RESULT_LIMIT)
+    .map((x) => x.t)
+}
+
+function highlightMatch(text: string, raw: string) {
+  const q = raw.trim()
+  if (!q) return text
+  const i = text.toLowerCase().indexOf(q.toLowerCase())
+  if (i < 0) return text
+  return (
+    <>
+      {text.slice(0, i)}
+      <mark>{text.slice(i, i + q.length)}</mark>
+      {text.slice(i + q.length)}
+    </>
+  )
+}
+
+function trailerSearchMeta(t: Trailer) {
+  if (t.status === 'Departed') return 'Off site'
+  if (t.slot) return `${t.status} · ${t.slot}`
+  return t.status
+}
 
 const links: {
   to: string
@@ -35,14 +79,13 @@ const links: {
   { to: '/', label: 'Dashboard', icon: 'space_dashboard', end: true },
   { to: '/users', label: 'Users', icon: 'group', adminOnly: true },
   { to: '/yards', label: 'Yards', icon: 'map' },
-  { to: '/dock', label: 'Docks', icon: 'warehouse' },
   { to: '/trailers', label: 'Trailers', icon: 'local_shipping' },
   { to: '/devices', label: 'Trailer Devices', icon: 'devices' },
-  { to: '/infrastructure', label: 'Infrastructure', icon: 'radar' },
   { to: '/gate', label: 'Gates', icon: 'sensor_door' },
+  { to: '/movements', label: 'Movements', icon: 'swap_horiz' },
   { to: '/temperature', label: 'Cold Chain', icon: 'ac_unit' },
+  { to: '/exceptions', label: 'Exceptions', icon: 'warning' },
   { to: '/integrations', label: 'Integrations', icon: 'hub', adminOnly: true },
-  { to: '/analytics', label: 'Analytics', icon: 'analytics' },
 ]
 
 type NotifTone = 'critical' | 'warn' | 'info'
@@ -75,12 +118,18 @@ export function AppShell() {
     null,
   )
   const [searchQ, setSearchQ] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchIndex, setSearchIndex] = useState(0)
   const headerRef = useRef<HTMLElement>(null)
+  const searchWrapRef = useRef<HTMLDivElement>(null)
 
   const baselineNotifications = useMemo(() => {
     const items: HeaderNotification[] = []
 
     for (const alert of smartAlerts.slice(0, 5)) {
+      if (alert.href === '/dock' || /dock/i.test(alert.detail + alert.title)) {
+        continue
+      }
       items.push({
         id: `smart-${alert.id}`,
         title: alert.title || SMART_ALERT_LABELS[alert.type],
@@ -152,6 +201,33 @@ export function AppShell() {
     return roleCanAccess(user.role, l.to)
   })
 
+  const canSearchTrailers = !!user && roleCanAccess(user.role, '/trailers')
+  const searchSuggestions = useMemo(
+    () => (canSearchTrailers ? filterTrailerSuggestions(trailers, searchQ) : []),
+    [canSearchTrailers, trailers, searchQ],
+  )
+  const searchListId = 'header-trailer-search-list'
+  const showSearchResults = searchOpen && searchQ.trim().length > 0 && canSearchTrailers
+
+  useEffect(() => {
+    setSearchIndex(0)
+  }, [searchQ])
+
+  useEffect(() => {
+    setSearchOpen(false)
+  }, [location.pathname])
+
+  useEffect(() => {
+    if (!searchOpen) return
+    function onDoc(e: MouseEvent) {
+      if (!searchWrapRef.current?.contains(e.target as Node)) {
+        setSearchOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [searchOpen])
+
   useEffect(() => {
     if (!notifOpen && !headerProfileOpen && !helpOpen) return
     function onDoc(e: MouseEvent) {
@@ -166,6 +242,7 @@ export function AppShell() {
         setNotifOpen(false)
         setHeaderProfileOpen(false)
         setHelpOpen(false)
+        setSearchOpen(false)
       }
     }
     document.addEventListener('mousedown', onDoc)
@@ -181,38 +258,55 @@ export function AppShell() {
     void logout().then(() => navigate('/login', { replace: true }))
   }
 
+  function closeSearch() {
+    setSearchOpen(false)
+    setSearchIndex(0)
+  }
+
+  function goToTrailer(id: string) {
+    setSearchQ('')
+    closeSearch()
+    navigate(`/trailer/${id}`)
+  }
+
   function handleSearch(e: FormEvent) {
     e.preventDefault()
+    if (!canSearchTrailers) return
+    const highlighted = searchSuggestions[searchIndex]
+    if (highlighted) {
+      goToTrailer(highlighted.id)
+      return
+    }
     const q = searchQ.trim().toLowerCase()
     if (!q) return
-    const trailer = trailers.find(
-      (t) =>
-        t.number.toLowerCase().includes(q) ||
-        t.seal.toLowerCase().includes(q) ||
-        (t.slot ?? '').toLowerCase().includes(q) ||
-        (t.fleetAssetId ?? '').toLowerCase().includes(q),
-    )
+    const trailer = filterTrailerSuggestions(trailers, q)[0]
     if (trailer) {
-      navigate(`/trailer/${trailer.id}`)
+      goToTrailer(trailer.id)
       return
     }
-    if (q.includes('exception')) {
-      navigate('/exceptions')
+    closeSearch()
+    navigate('/trailers')
+  }
+
+  function onSearchKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      closeSearch()
+      e.currentTarget.blur()
       return
     }
-    if (q.includes('gate')) {
-      navigate('/gate')
+    if (!searchSuggestions.length) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSearchOpen(true)
+      setSearchIndex((i) => Math.min(i + 1, searchSuggestions.length - 1))
       return
     }
-    if (q.includes('dock')) {
-      navigate('/dock')
-      return
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSearchOpen(true)
+      setSearchIndex((i) => Math.max(i - 1, 0))
     }
-    if (q.includes('device')) {
-      navigate('/devices')
-      return
-    }
-    navigate(`/trailers`)
   }
 
   const pathBlocked =
@@ -222,11 +316,7 @@ export function AppShell() {
       : !roleCanAccess(user.role, location.pathname))
 
   const exceptionsActive = location.pathname.startsWith('/exceptions')
-  const movementActive = location.pathname.startsWith('/movements')
-  const mobileActive =
-    location.pathname === '/mobile' ||
-    location.pathname.startsWith('/mobile/')
-  const mobileUrl = `${window.location.origin}${import.meta.env.BASE_URL}mobile`
+  const movementsActive = location.pathname.startsWith('/movements')
 
   return (
     <div className="app app-shell">
@@ -275,47 +365,104 @@ export function AppShell() {
 
       <div className="shell-main">
         <header className="app-top-header" ref={headerRef}>
-          <form className="app-top-search" onSubmit={handleSearch} role="search">
-            <IconSearch size={20} />
-            <input
-              type="search"
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Search facilities, assets, or tags…"
-              aria-label="Search facilities, assets, or tags"
-            />
-          </form>
+          <div
+            className={`app-top-search-wrap${showSearchResults ? ' is-open' : ''}`}
+            ref={searchWrapRef}
+          >
+            <form className="app-top-search" onSubmit={handleSearch} role="search">
+              <IconSearch size={20} />
+              <input
+                type="search"
+                value={searchQ}
+                onChange={(e) => {
+                  setSearchQ(e.target.value)
+                  setSearchOpen(true)
+                  setNotifOpen(false)
+                  setHeaderProfileOpen(false)
+                }}
+                onFocus={() => {
+                  if (searchQ.trim()) setSearchOpen(true)
+                }}
+                onKeyDown={onSearchKeyDown}
+                placeholder="Search trailer number…"
+                aria-label="Search trailer number"
+                aria-autocomplete="list"
+                aria-expanded={showSearchResults}
+                aria-controls={searchListId}
+                aria-activedescendant={
+                  showSearchResults && searchSuggestions[searchIndex]
+                    ? `${searchListId}-${searchSuggestions[searchIndex].id}`
+                    : undefined
+                }
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+              />
+            </form>
+            {showSearchResults ? (
+              <ul
+                id={searchListId}
+                className="app-top-search-results"
+                role="listbox"
+                aria-label="Matching trailers"
+              >
+                {searchSuggestions.map((t, i) => (
+                  <li key={t.id} role="presentation">
+                    <button
+                      type="button"
+                      id={`${searchListId}-${t.id}`}
+                      role="option"
+                      aria-selected={i === searchIndex}
+                      className={`app-top-search-option${
+                        i === searchIndex ? ' is-active' : ''
+                      }`}
+                      onMouseEnter={() => setSearchIndex(i)}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => goToTrailer(t.id)}
+                    >
+                      <span className="app-top-search-option-id">
+                        {highlightMatch(t.number, searchQ)}
+                      </span>
+                      <span className="app-top-search-option-meta">
+                        {trailerSearchMeta(t)}
+                        {t.carrier ? ` · ${t.carrier}` : ''}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {!searchSuggestions.length ? (
+                  <li className="app-top-search-empty" role="option" aria-selected={false}>
+                    No matching trailers
+                  </li>
+                ) : null}
+              </ul>
+            ) : null}
+          </div>
 
           <nav className="app-top-links" aria-label="Quick">
-            <NavLink
-              to="/exceptions"
-              className={() =>
-                `app-top-link ${exceptionsActive ? 'active' : ''}`
-              }
-            >
-              <IconException size={18} />
-              Exceptions
-            </NavLink>
-            <NavLink
-              to="/movements"
-              className={() => `app-top-link ${movementActive ? 'active' : ''}`}
-            >
-              <IconHistory size={18} />
-              Movement
-            </NavLink>
-            <a
-              href={mobileUrl}
-              className={`app-top-link ${mobileActive ? 'active' : ''}`}
-              target="_blank"
-              rel="opener"
-              onClick={(e) => {
-                e.preventDefault()
-                window.open(mobileUrl, '_blank')
-              }}
-            >
-              <MaterialIcon name="smartphone" size={18} />
-              Mobile
-            </a>
+            {user && roleCanAccess(user.role, '/exceptions') ? (
+              <NavLink
+                to="/exceptions"
+                className={() =>
+                  `app-top-link ${exceptionsActive ? 'active' : ''}`
+                }
+              >
+                <IconException size={18} />
+                Exceptions
+              </NavLink>
+            ) : null}
+            {user && roleCanAccess(user.role, '/movements') ? (
+              <NavLink
+                to="/movements"
+                className={() =>
+                  `app-top-link ${movementsActive ? 'active' : ''}`
+                }
+              >
+                <MaterialIcon name="swap_horiz" size={18} />
+                Movements
+              </NavLink>
+            ) : null}
           </nav>
 
           <div className="app-top-divider" aria-hidden />
@@ -336,6 +483,7 @@ export function AppShell() {
                     return next
                   })
                   setHeaderProfileOpen(false)
+                  setSearchOpen(false)
                 }}
               >
                 <IconNotifications size={22} />
@@ -407,6 +555,7 @@ export function AppShell() {
                 onClick={() => {
                   setHeaderProfileOpen((v) => !v)
                   setNotifOpen(false)
+                  setSearchOpen(false)
                 }}
               >
                 <IconAccount size={24} />
@@ -454,7 +603,11 @@ export function AppShell() {
         </header>
 
         <main className="shell">
-          {pathBlocked ? <Navigate to="/" replace /> : <Outlet />}
+          {pathBlocked && user ? (
+            <Navigate to={roleHomePath(user.role)} replace />
+          ) : (
+            <Outlet />
+          )}
         </main>
       </div>
 

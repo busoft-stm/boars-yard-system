@@ -8,6 +8,7 @@ type OpsKpiCardProps = {
   alert?: boolean
   warn?: boolean
   className?: string
+  onClick?: () => void
 }
 
 function AlertBadge() {
@@ -25,15 +26,24 @@ export function OpsKpiCard({
   alert = false,
   warn = false,
   className = '',
+  onClick,
 }: OpsKpiCardProps) {
-  return (
-    <article
-      className={`ops-kpi ${alert ? 'ops-kpi-alert' : ''} ${warn ? 'ops-kpi-warn' : ''} ${className}`.trim()}
-    >
+  const cls =
+    `ops-kpi ${alert ? 'ops-kpi-alert' : ''} ${warn ? 'ops-kpi-warn' : ''} ${onClick ? 'ops-kpi-click' : ''} ${className}`.trim()
+  const inner = (
+    <>
       {alert ? <AlertBadge /> : null}
       <div className="ops-kpi-label">{label}</div>
       <div className="ops-kpi-value">{value}</div>
       <div className="ops-kpi-note">{note}</div>
-    </article>
+    </>
   )
+  if (onClick) {
+    return (
+      <button type="button" className={cls} onClick={onClick}>
+        {inner}
+      </button>
+    )
+  }
+  return <article className={cls}>{inner}</article>
 }

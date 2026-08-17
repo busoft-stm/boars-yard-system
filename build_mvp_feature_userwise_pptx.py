@@ -8,7 +8,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.enum.shapes import MSO_SHAPE
 
-BASE = "/Users/mani/mani/projects/Presales/boarshead/yard-temp-mock"
+BASE = "/Users/mani/mani/projects/Presales/boarshead/yard-temp-mock/docs"
 OUT = os.path.join(BASE, "MVP_Feature_userwise.pptx")
 
 BURGUNDY = RGBColor(0x6B, 0x1C, 0x23)

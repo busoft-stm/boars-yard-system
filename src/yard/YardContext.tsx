@@ -19,6 +19,7 @@ import {
   withMasterDefaults,
   deriveTelemetrySource,
   defaultSetpointTarget,
+  nextSmartYardTrailerNumber,
   yardMetrics as computeMetrics,
   DEFAULT_YARD_LAYOUT,
   SITE,
@@ -119,6 +120,8 @@ type YardContextValue = {
   updateTrailer: (id: string, patch: Partial<Trailer>) => Promise<Trailer | null>
   /** Demo: refresh OEM-linked trailer telemetry after an integration sync. */
   syncOemTelemetry: (source: 'thermo_king' | 'carrier_lynx') => Promise<void>
+  /** Demo: refresh trailer identity from Oracle OTM (not appointments). */
+  syncOtmIdentity: () => Promise<number>
   setTrailerStatus: (id: string, status: Trailer['status']) => Promise<void>
   setTrailerOpsHold: (id: string, opsHold: OpsHold) => Promise<void>
   setDockPhase: (id: string, dockPhase: DockPhase) => Promise<Trailer>
@@ -450,8 +453,12 @@ export function YardProvider({ children }: { children: ReactNode }) {
   const addTrailer = useCallback(
     async (input: AddTrailerInput, options?: AddTrailerOptions) => {
       const asRegister = options?.asRegister ?? true
-      const baseId = slugId(input.number) || `trailer-${Date.now()}`
       const existing = await db.trailers.toArray()
+      let number = input.number.trim().toUpperCase()
+      if (!number || existing.some((t) => t.number.toUpperCase() === number)) {
+        number = nextSmartYardTrailerNumber(existing)
+      }
+      const baseId = slugId(number) || `trailer-${Date.now()}`
       let id = baseId
       let n = 2
       while (existing.some((t) => t.id === id)) {
@@ -465,7 +472,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       const yardStatus = asRegister ? 'Departed' : input.status
       const trailer: Trailer = {
         id,
-        number: input.number.trim().toUpperCase(),
+        number,
         ownership: input.ownership,
         carrier: input.carrier.trim(),
         slot: asRegister ? null : input.slot,
@@ -524,7 +531,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         ...normalizeTrailer(existing),
         ...patch,
         id,
-        number: (patch.number ?? existing.number).trim().toUpperCase(),
+        number: existing.number,
         ...liveTouch(),
       }
 
@@ -571,6 +578,37 @@ export function YardProvider({ children }: { children: ReactNode }) {
     },
     [refresh],
   )
+
+  const syncOtmIdentity = useCallback(async () => {
+    const rows = await db.trailers.toArray()
+    const gates = await db.gateEvents.toArray()
+    const byId = new Map(rows.map((row) => [row.id, normalizeTrailer(row)]))
+    await db.transaction('rw', db.trailers, db.gateEvents, async () => {
+      for (const row of rows) {
+        const t = normalizeTrailer(row)
+        await db.trailers.put({
+          ...t,
+          number: t.number.trim().toUpperCase(),
+          carrier: t.carrier.trim(),
+          ownership: t.ownership,
+          trailerType: t.trailerType,
+          otmLastSync: 'Just now',
+          ...liveTouch(),
+        })
+      }
+      for (const g of gates) {
+        const trailer = byId.get(g.trailerId)
+        if (!trailer) continue
+        await db.gateEvents.put({
+          ...g,
+          trailerNumber: trailer.number,
+          carrier: trailer.carrier,
+        })
+      }
+    })
+    await refresh()
+    return rows.length
+  }, [refresh])
 
   const setTrailerStatus = useCallback(
     async (id: string, status: TrailerStatus) => {
@@ -1053,16 +1091,11 @@ export function YardProvider({ children }: { children: ReactNode }) {
       const trailer = normalizeTrailer(existing)
 
       if (!canStageOutboundFromYard(trailer)) {
-        if (trailerNeedsDock(trailer)) {
-          throw new Error(
-            `${trailer.number} requires dock — set Ready to dock, then assign a door.`,
-          )
-        }
         if (trailer.opsHold === 'qa' || trailer.opsHold === 'yard') {
           throw new Error('Clear the operational hold before staging outbound.')
         }
         throw new Error(
-          'Stage outbound from Gate arrived or In yard when dock is not required.',
+          'Stage outbound from Gate arrived or In yard.',
         )
       }
 
@@ -1365,6 +1398,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
     addTrailer,
     updateTrailer,
     syncOemTelemetry,
+    syncOtmIdentity,
     setTrailerStatus,
     setTrailerOpsHold,
     setDockPhase,

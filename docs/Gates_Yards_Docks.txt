@@ -1,0 +1,598 @@
+GATES · YARDS · DOCKS
+=====================
+
+Documentation for the Gates, Yards, and Docks modules in the Boar's Head
+Smart Yard mock (yard-temp-mock) — how each works, how they connect to each
+other, and how they connect to Trailers and Trailer Devices.
+
+
+WHAT IS IT?
+-----------
+
+These three modules are the physical yard operations surface of Smart Yard:
+
+  Module     Sidebar     Path      Page
+  ---------- ----------- --------- ----------------------
+  Gates      Gates       /gate     GatePage.tsx
+  Yards      Yards       /map      YardMapPage.tsx
+  Docks      Docks       /dock     DockPage.tsx
+
+Together they take a trailer from arrival at the gate, through parking in
+yard zones, onto a dock door, and out again to outbound / departed.
+
+They are NOT Trailer Devices inventory (USD-* units) and NOT Yard
+Infrastructure (fixed readers, anchors, gateways). Those are related systems
+that feed RFID / GPS / BLE into this flow.
+
+
+GATES
+~~~~~
+
+Purpose
+  Manage check-in lanes and the live inbound/outbound queue. Pull trailers
+  from the master register (status Departed) into the yard via check-in,
+  optionally assigning a parking slot at the same time.
+
+Key entities
+  Gate lane (GateLaneDef)     Named lane · direction · active/disabled
+  Gate event (GateEvent)      Queue row for an arrive/depart transaction
+  Check-in eligible trailer   Active record + status Departed
+
+Lane directions
+  in      Inbound only
+  out     Outbound only
+  both    Flex (either direction)
+
+Gate event status
+  processing   Arrived; still at gate / awaiting clear
+  held         Held at gate (lane or ops issue)
+  cleared      Released into yard ops / completed
+
+Lane status
+  active · disabled
+
+
+YARDS
+~~~~~
+
+Purpose
+  Visual and operational control of parking zones and slots. Assign or move
+  trailers into labeled stalls (e.g. A-14), expand zones, and show live GPS /
+  BLE context from assigned Trailer Devices.
+
+Key entities
+  Yard zone (YardZoneDef)     Zone A–D (customizable) · slot count · status
+  Parking slot (Slot)         type parking · label · trailerId
+  Dock strip on map           type dock · Door 1–N (read-through from docks)
+  At gate list                Trailers with no parking slot yet
+
+Default layout (seed)
+  Zone A  32 slots
+  Zone B  24 slots
+  Zone C  20 slots
+  Zone D  16 slots
+  Dock    door count from layout.dockCount (default 8)
+
+Reserved zone IDs (not parking-user zones)
+  Dock · Gate · all
+
+Zone status
+  active · disabled
+
+
+DOCKS
+~~~~~
+
+Purpose
+  Manage dock doors and the ready-to-dock queue. Assign a Ready to dock
+  trailer to a Door, work At dock, then Unlock to Outbound staged.
+
+Key entities
+  Dock slot (Slot)            type dock · label Door N · zone Dock
+  Ready queue                 Trailers with status Ready to dock
+  Occupied door               Trailer status At dock · dockDoor set
+
+Door capacity
+  Controlled by YardLayout.dockCount (grow via Add docks · max 64 in mock)
+
+
+WHY IT IS?
+----------
+
+Boar's Head refrigerated ops need a clear handoff between three physical
+areas:
+
+  1. Gate — identity, seal, lane, cold-chain visit temps, first location
+  2. Yard — safe parking, dwell, holds, prep for dock
+  3. Dock — door occupancy, load/unload, outbound release
+
+Why this split in the mock:
+
+  - Mirrors real site roles (gate clerk · yard ops · dock lead)
+  - Shares one trailer master record and one yard layout
+  - Makes status and location the single source of truth
+  - Lets Trailer Device GPS/BLE enrich Yards without replacing ops workflows
+
+
+WHERE IT IS USED?
+-----------------
+
+  Surface                         Path / area
+  ------------------------------- ----------------------------------------------
+  Gates                           /gate
+                                  Lanes tab · Live queue · Awaiting slot panel ·
+                                  Check in trailer · Assign parking slot
+
+  Yards                           /map
+                                  Zone map · slot inspector · Assign slot ·
+                                  Expand zone · GPS & BLE panel
+
+  Docks                           /dock
+                                  Door grid · Ready queue · Assign door ·
+                                  Unlock · Add docks
+
+  Trailers (master)               /trailers · /trailer/:id
+                                  Register (off site) · status edits ·
+                                  Gate check-in entry · Device mapping
+
+  Trailer Devices                 /devices
+                                  Attach USD-* at/after gate; RFID/GPS/BLE
+                                  features follow capabilities
+
+  Yard Infrastructure             /infrastructure
+                                  Fixed gate readers, BLE anchors, dock sensors,
+                                  GPS coverage (site assets, not USD-*)
+
+  Movements (audit)               movement log types via YardContext
+                                  gate_in · slot_move · dock_assign · undock · …
+
+
+HOW THEY CONNECT WITH EACH OTHER
+--------------------------------
+
+Shared spine: one YardLayout + one Trailer record
+
+  YardLayout
+    zones[]      → parking slots on Yards map
+    dockCount    → Door 1–N on Docks (and dock strip on Yards)
+    lanes[]      → Gate check-in lane choices
+
+  Trailer location fields
+    slot         Parking label (A-14) when In yard / holds
+    dockDoor     Door N when At dock
+    zone         Parking zone letter, Dock, or Gate
+    status       Lifecycle below
+
+Operational flow
+~~~~~~~~~~~~~~~~
+
+  Gates ──check-in──► Gate arrived (or In yard if slot chosen)
+            │
+            │  assign parking (Gates or Yards)
+            ▼
+  Yards ──parked───► In yard (slot set · zone from label)
+            │
+            ├─ dockRequired ──► Ready to dock ──► At dock ──► Unlock
+            │                                              │
+            └─ yard→depart ───► Stage for departure ───────┤
+                                                           ▼
+                                                    Outbound staged
+                                                           │
+                                                           │ Gate exit
+                                                           ▼
+                                                    Departed (device → charge)
+
+buildSlots()
+  Materializes parking + dock Slot rows from layout + current trailer
+  positions. Gate and Yard UIs both call assignParkingSlot; Dock UI calls
+  assignToDock / undockTrailer. All writes go through YardContext (Dexie).
+
+
+SEQUENCE DIAGRAM — END-TO-END TRAILER FLOW
+------------------------------------------
+
+Participants
+  Carrier/Driver · Gate Ops · Yard Ops · Dock Ops · System · Trailer Device
+
+Main path (dock required)
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Carrier          Gate Ops         System           Yard Ops         Dock Ops         Device
+     |               |                |                 |                |               |
+     |-- arrive ---->|                |                 |                |               |
+     |               |-- check-in --->|                 |                |               |
+     |               |  seal+lane     |                 |                |               |
+     |               |-- pick device----------------------------------------------->|
+     |               |                |<-- health + caps validate -----------------|
+     |               |                |-- assign device --------------------------->|
+     |               |                |-- enter geofence                            |
+     |               |                |-- dockRequired = yes                        |
+     |               |                |-- Gate arrived / In yard                     |
+     |               |                |                 |                |               |
+     |               |                |<- BLE suggest --|                |               |
+     |               |                |-- confirm slot->|                |               |
+     |               |                |-- In yard -----|                |               |
+     |               |                |                 |-- Ready to dock------------>|
+     |               |                |                 |                |-- assign door |
+     |               |                |-- At dock ---------------------------------->|
+     |               |                |                 |                | load/unload   |
+     |               |                |                 |                | QA → complete |
+     |               |                |                 |                |-- unlock ---->|
+     |               |                |-- Outbound staged                            |
+     |               |<- gate exit ---|                 |                |               |
+     |               |                |-- Departed                                    |
+     |               |                |-- leave geofence                              |
+     |               |                |-- unassign + charging ---------------------->|
+     |<-- depart ----|                |                 |                |               |
+
+Alt path (dock not required)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  …same through In yard / Gate arrived…
+     |               |                |-- dockRequired = no                         |
+     |               |                |                 |-- Stage for departure ---->|
+     |               |                |-- Outbound staged (no door)                  |
+     |               |<- gate exit ---|                 |                |               |
+     |               |                |-- Departed + device recover                  |
+
+Holds (overlay anytime while on site)
+  Ops may set opsHold = qa | yard → blocks dock assign and stage outbound
+  until cleared (Exceptions: Resolve & resume).
+
+
+HOW THEY CONNECT WITH TRAILERS
+------------------------------
+
+Trailers are the master asset register. Gates / Yards / Docks do not own a
+separate trailer database — they change status and location on the same
+record.
+
+Trailer status (TrailerStatus)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Status             Typical location        Who sets it
+  ------------------ ----------------------- ----------------------------
+  Departed           Off site                Register · exit from yard
+  Gate arrived       Gate (no slot yet)      Gate check-in
+  In yard            Parking slot            Slot assign (or check-in
+                                             with slot)
+  QA hold            Parking (or Gate)       Ops / Trailers status
+  Yard hold          Parking                 Ops / Trailers status
+  Ready to dock      Parking                 Trailers status → dock queue
+  At dock            Door N                  Docks assign
+  Outbound staged    Apron / no door         Docks Unlock
+
+Trailer record status
+  active · disabled
+  Only active + Departed trailers are check-in eligible.
+
+Check-in (GateCheckInModal)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Captures visit data (seal, lane, temps when applicable) and calls
+  checkInTrailer:
+    - Creates GateEvent (direction in)
+    - Movement gate_in (and slot_move if parking chosen)
+    - Status Gate arrived or In yard
+    - Trailer returns from Departed to on-site
+
+Parking assign (AssignSlotModal — Gates or Yards)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  assignParkingSlot:
+    - Sets slot + zone
+    - Status In yard (when arriving from gate)
+    - May clear held/processing gate events for that trailer
+
+Dock assign / undock
+~~~~~~~~~~~~~~~~~~~~
+
+  assignToDock:
+    - Requires Ready to dock (typical)
+    - Sets dockDoor, zone Dock, clears parking slot
+    - Status At dock · Movement dock_assign
+
+  undockTrailer:
+    - Clears dockDoor
+    - Status Outbound staged · Movement undock
+
+Location display helper
+  Off site | slot label | Door N | Gate
+
+
+HOW THEY CONNECT WITH TRAILER DEVICES
+-------------------------------------
+
+Trailer Devices (USD-*) attach to a trailer (usually at/after gate). Device
+Type is inventory only; capabilities drive features visible on these modules.
+
+  Capability     Role with Gates / Yards / Docks
+  -------------- -----------------------------------------------------------
+  RFID           Gate identity / lane correlation with infra gate readers
+  GPS            Live position on Yards map · geofence · movement trail
+  BLE            Slot confidence / auto-park suggestion on Yards
+                 (bleSuggestedSlot when confidence is high);
+                 nearbyDock hint toward dock apron
+  Temperature    Visit / yard cold-chain (with trailer telemetry)
+  Fuel           Reefer tank alerts (cross-cutting, not door-specific)
+  LTE/5G         Telemetry backhaul for GPS/BLE/sensor updates
+
+Typical story
+~~~~~~~~~~~~~
+
+  1. Trailer registered Departed (Trailers)
+  2. Gate check-in → Gate arrived / In yard
+  3. Trailer Device assigned (Trailers Device mapping or Trailer Devices)
+  4. RFID/GPS/BLE activate per capabilities
+  5. Yards map shows GPS pin + BLE anchors; optional BLE auto-slot
+  6. Ready to dock → Docks Door assign
+  7. Unlock → Outbound staged → Departed; device may unassign back to cage
+
+Related but separate: Yard Infrastructure
+  Fixed BLE anchors and gate/dock readers live under /infrastructure.
+  See Yard_Infrastructure.txt
+  Trailer BLE/GPS sensors live on the USD-* unit. Yards maps both: site
+  anchors + trailer device positions.
+
+
+END-TO-END WORKFLOW
+-------------------
+
+  Step  What happens                         Primary UI        Core op
+  ----  ------------------------------------ ----------------- -------------------
+  0     Register trailer off site            Trailers          addTrailer
+        status Departed
+  1     Arrive / check-in at lane            Gates             checkInTrailer
+        GateEvent · temps/seal · lane
+        optional parking
+  2     Park or relocate                     Gates or Yards    assignParkingSlot
+        status In yard · slot A-xx
+  2b    BLE proximity assist (optional)      Yards             applyBleProximity
+                                                               + assignParkingSlot
+  3     Holds if needed                      Trailers          setTrailerStatus
+        QA hold / Yard hold
+  4     Mark ready for door                  Trailers          setTrailerStatus
+        Ready to dock → Docks queue                            Ready to dock
+  5     Assign dock door                     Docks             assignToDock
+        At dock · Door N
+  6     Unlock from door                     Docks             undockTrailer
+        Outbound staged
+  7     Leave yard                           Trailers          setTrailerStatus
+        Departed · off site                                    Departed
+
+
+GATES UI DETAIL
+---------------
+
+KPIs (example)
+  Active lanes · Inbound ready · Inbound today · Outbound today ·
+  Awaiting slot · Held at gate
+
+Tabs
+  Lanes
+    Lane name · direction · status · note · volume · enable/disable/edit
+  Live queue
+    Time · direction · trailer · carrier · lane · seal · event status
+
+Panels / actions
+  Awaiting slot — on-site, no parking, not at dock → Assign parking slot
+  Check in trailer — GateCheckInModal
+  Add / Edit lane — direction Inbound / Outbound / Flex
+
+Gate event filters
+  Column filters on queue (time, dir, trailer, carrier, lane, seal, status)
+
+
+YARDS UI DETAIL
+---------------
+
+Header
+  Occupancy chip · active zone count · zone filter chips (All / A–D / Dock)
+
+Map
+  Parking stall grid per zone
+  Dock doors strip
+  At gate list when viewing All
+
+Inspector
+  Selected slot / trailer detail · Assign slot · Expand zone
+  Zone edit / disable / enable
+
+GPS & BLE panel
+  Live GPS devices · BLE anchors by zone · trail for selected parked trailer
+  Demo: high BLE confidence can auto-assign bleSuggestedSlot
+
+
+DOCKS UI DETAIL
+---------------
+
+KPIs
+  Open doors · At dock · Ready to dock · Outbound staged
+
+Door grid
+  Door 1–N · empty / occupied / temperature tone
+
+Ready-to-dock list
+  Queue of Ready to dock trailers · Assign door
+
+Inspector
+  Open trailer · Unlock (when At dock) · Assign / Dock here
+
+Add docks
+  Grow door count (mock limits apply)
+
+
+DATA & STATE
+------------
+
+Yard ops (Dexie — BoarsHeadSmartYard)
+  src/data/trailers.ts          Types · seeds · buildSlots · metrics
+  src/yard/YardContext.tsx      checkIn · slot · dock · zone · lane APIs
+  src/db/yardDb.ts              Persist trailers · gates · movements · layout
+
+Smart devices (in-memory)
+  src/data/smartEnterprise.ts   UnifiedSmartDevice · BleAnchor · infra seeds
+  src/smart/SmartYardContext.tsx  Device assign · BLE apply · GPS tracks
+
+Exceptions & geofence
+  src/exceptions/playbooks.ts     Playbook kinds · steps
+  src/exceptions/ExceptionsContext.tsx
+  src/data/geofence.ts            GeofenceEvent seeds
+  src/geofence/GeofenceContext.tsx  Enter/leave · recovery prompts
+
+UI entry points
+  src/pages/GatePage.tsx
+  src/pages/YardMapPage.tsx
+  src/pages/DockPage.tsx
+  src/pages/AlertsPage.tsx          Exception playbooks
+  src/pages/CommandCenter.tsx
+  src/components/GateCheckInModal.tsx
+  src/components/AssignSlotModal.tsx
+  src/App.tsx · src/AppShell.tsx
+
+Sibling docs
+  Trailer_Devices.txt           Capability-based USD-* architecture
+  Yard_Infrastructure.txt       Fixed readers · anchors · gateways
+
+
+MOVEMENT TYPES (AUDIT)
+----------------------
+
+  Type           When
+  -------------- ------------------------------------------
+  gate_in        Check-in at gate
+  gate_out       Outbound gate narrative (seed / status)
+  slot_move      Parking assign or relocate
+  dock_assign    Trailer set to a Door
+  undock         Unlock from Door → outbound staged
+  stage_outbound Yard → outbound when dock not required
+  hold           Hold-related status changes
+
+
+SUMMARY
+-------
+
+  Gates  = entry control and queue
+  Yards  = parking geometry and live location (GPS/BLE)
+  Docks  = door work and outbound release
+
+  Trailers carry status + location through all three.
+  Trailer Devices add capability-based visibility and automation on top —
+  especially RFID at gate and GPS/BLE on the Yards map — without replacing
+  the operational Gate → Yard → Dock workflow.
+
+
+IMPLEMENTED OPERATIONAL FLOW (TARGET BEHAVIOR IN MOCK)
+------------------------------------------------------
+
+Gate check-in (integrated device)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Trailer Arrives
+       ↓
+  Gate Check-In
+       ↓
+  Trailer + seal verification
+       ↓
+  Assign Trailer Device
+       ↓
+  Validate device health (battery · connectivity · firmware · score)
+       ↓
+  Load capabilities → activate only supported features
+       ↓
+  Optional parking slot (or leave at gate)
+       ↓
+  Move to yard / In yard or Gate arrived
+
+Holds
+~~~~~
+
+  Primary lifecycle stays linear:
+    Departed · Gate arrived · In yard · Ready to dock · At dock ·
+    Outbound staged
+
+  QA hold / Yard hold are opsHold overlays (can sit on In yard etc.),
+  not separate lifecycle stages.
+
+Dock workflow (optional)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+  dockRequired = true (default)
+    In yard → Ready to dock → At dock (load/unload/QA) → Outbound staged
+    → Gate exit
+
+  dockRequired = false
+    In yard / Gate arrived → Stage for departure → Outbound staged
+    → Gate exit  (no door assignment)
+
+  Set at Gate check-in (Visit workflow), Trailers register, or Trailer
+  detail. Yards inspector shows “Stage for departure” when eligible.
+  Dock Ready queue only lists dock-required trailers.
+
+  Seeds without dock: NX-552, BH-4040, FTL-440
+
+Parking (Yards)
+~~~~~~~~~~~~~~~
+
+  GPS → yard location / geofence
+  BLE → recommends a slot (confidence ≥85%)
+  Operator → Confirm parking slot
+  System → assignParkingSlot (no silent auto-assign)
+
+Dock
+~~~~
+
+  Assign dock → Loading / Unloading → QA verification → Complete →
+  Unlock → Outbound staged
+
+Gate exit + device recovery
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Outbound staged (or Gate arrived)
+       ↓
+  Gate Exit
+       ↓
+  Trailer Departed
+       ↓
+  Unassign Trailer Device → Device cage / Charging
+       ↓
+  Available for reuse
+
+Exception playbooks (P2)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Location: Exceptions (/exceptions) · src/exceptions/playbooks.ts
+
+  Flow for each exception kind:
+    Notified → Assigned → Inspecting → Resolved (+ resume)
+
+  Inspect may set QA opsHold (temperature / reefer).
+  Resolve clears applicable holds and resumes yard/dock workflow.
+
+  Capability-gated issues include:
+    Temperature · reefer · fuel · dwell · holds ·
+    GPS offline · BLE offline · device / telemetry offline
+
+GPS geofence (P3)
+~~~~~~~~~~~~~~~~~
+
+  Location: src/geofence/GeofenceContext.tsx · src/data/geofence.ts
+
+  Enter yard  → dashboard / Yards arrival prompt
+  Leave yard  → if Trailer Device still assigned → recovery prompt
+                CTA opens Gate exit (unassign → charging)
+
+  Surfaced on: Dashboard · Yards · Gates · notifications
+  Demo: Yards → select trailer → Simulate enter/leave geofence
+
+Priority coverage
+~~~~~~~~~~~~~~~~~
+
+  P0  Gate check-in + device assign + health + capabilities
+  P0  BLE recommend → confirm (not auto-assign)
+  P1  Holds as opsHold overlays (not lifecycle statuses)
+  P1  Gate exit → unassign device → cage/charging
+  P2  Dock load/unload/QA steps (dockPhase) — optional per visit
+  P2  Exception playbooks (notify → assign → inspect → resolve → resume)
+  P3  GPS geofence enter/leave + device recovery prompts
+  —   Optional dock: Yard → Departure when dockRequired is false

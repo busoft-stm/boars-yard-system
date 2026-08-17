@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { ROLE_META, DEFAULT_USER_PASSWORD } from '../data/users'
+import { ROLE_META, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE } from '../data/users'
 import { useUsers } from '../users/UsersContext'
 import { loadAuthSession, saveAuthSession } from '../db/yardDb'
 import type { AuthUser } from './types'
@@ -155,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user) throw new Error('Not signed in.')
       const name = input.name.trim()
       const email = input.email.trim().toLowerCase()
-      const site = input.site.trim() || 'Primary DC'
+      const site = input.site.trim() || DEFAULT_USER_SITE
       if (!name || !email) {
         throw new Error('Name and email are required.')
       }
