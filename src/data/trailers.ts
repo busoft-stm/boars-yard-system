@@ -267,8 +267,9 @@ export interface Trailer {
   oemUnitId?: string
   /** Demo: relative label for last OEM poll (e.g. "48 sec ago"). */
   oemLastSync?: string
-  /** Master: default setpoint applied for this asset */
-  defaultSetpoint: number | null
+  /** Master: default setpoint range (°F) for this asset */
+  defaultSetpointMin: number | null
+  defaultSetpointMax: number | null
   /** Master: home distribution center */
   homeSite: string
   /** Master: optional fleet / asset ID */
@@ -394,6 +395,35 @@ export function telemetrySourceLabel(t: Trailer) {
   return TELEMETRY_SOURCE_META[deriveTelemetrySource(t)]
 }
 
+/** Midpoint (or single bound) used when applying a visit setpoint. */
+export function defaultSetpointTarget(
+  t: Pick<Trailer, 'defaultSetpointMin' | 'defaultSetpointMax'>,
+): number | null {
+  if (t.defaultSetpointMin != null && t.defaultSetpointMax != null) {
+    return Math.round(((t.defaultSetpointMin + t.defaultSetpointMax) / 2) * 10) / 10
+  }
+  return t.defaultSetpointMin ?? t.defaultSetpointMax ?? null
+}
+
+export function formatDefaultSetpointRange(
+  t: Pick<Trailer, 'defaultSetpointMin' | 'defaultSetpointMax'>,
+): string {
+  if (t.defaultSetpointMin == null && t.defaultSetpointMax == null) return '—'
+  if (t.defaultSetpointMin != null && t.defaultSetpointMax != null) {
+    return `${t.defaultSetpointMin}–${t.defaultSetpointMax}°F`
+  }
+  const v = t.defaultSetpointMin ?? t.defaultSetpointMax
+  return `${v}°F`
+}
+
+/** Expand a single setpoint into a ±2°F band for master-register range. */
+export function expandSetpointToRange(value: number): {
+  min: number
+  max: number
+} {
+  return { min: value - 2, max: value + 2 }
+}
+
 /** Fill master fields for older IndexedDB / partial rows. */
 export function withMasterDefaults(t: Trailer): Trailer {
   const telemetry = t.telemetry
@@ -435,6 +465,36 @@ export function withMasterDefaults(t: Trailer): Trailer {
         : undefined
       : undefined)
 
+  // Migrate legacy single defaultSetpoint → min/max range (±2°F band).
+  const legacyDefaultSetpoint =
+    typeof (t as { defaultSetpoint?: number | null }).defaultSetpoint ===
+    'number'
+      ? (t as { defaultSetpoint: number }).defaultSetpoint
+      : null
+
+  let defaultSetpointMin =
+    t.defaultSetpointMin !== undefined && t.defaultSetpointMin !== null
+      ? t.defaultSetpointMin
+      : null
+  let defaultSetpointMax =
+    t.defaultSetpointMax !== undefined && t.defaultSetpointMax !== null
+      ? t.defaultSetpointMax
+      : null
+
+  if (defaultSetpointMin == null && defaultSetpointMax == null) {
+    const single =
+      legacyDefaultSetpoint ?? (telemetry ? (t.setpoint ?? 34) : null)
+    if (single != null) {
+      const band = expandSetpointToRange(single)
+      defaultSetpointMin = band.min
+      defaultSetpointMax = band.max
+    }
+  } else if (defaultSetpointMin == null && defaultSetpointMax != null) {
+    defaultSetpointMin = defaultSetpointMax
+  } else if (defaultSetpointMax == null && defaultSetpointMin != null) {
+    defaultSetpointMax = defaultSetpointMin
+  }
+
   return applyLiveTimingFields({
     ...t,
     status,
@@ -448,12 +508,8 @@ export function withMasterDefaults(t: Trailer): Trailer {
     telemetrySource,
     oemUnitId,
     oemLastSync,
-    defaultSetpoint:
-      t.defaultSetpoint !== undefined
-        ? t.defaultSetpoint
-        : telemetry
-          ? (t.setpoint ?? 34)
-          : null,
+    defaultSetpointMin,
+    defaultSetpointMax,
     homeSite: t.homeSite?.trim() || SITE.name,
     fleetAssetId: t.fleetAssetId,
     masterNotes: t.masterNotes,
@@ -512,7 +568,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-4412',
     seal: 'SL-99201',
@@ -543,7 +600,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'carrier',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-3381',
     seal: 'SL-99118',
@@ -572,7 +630,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-2290',
     seal: 'SL-99044',
@@ -601,7 +660,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-5104',
     seal: 'SL-99330',
@@ -631,7 +691,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'carrier',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-1877',
     seal: 'SL-98871',
@@ -661,7 +722,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-6022',
     seal: 'SL-99412',
@@ -691,7 +753,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'none',
-    defaultSetpoint: null,
+    defaultSetpointMin: null,
+    defaultSetpointMax: null,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-CRL-8821',
     seal: 'SL-77620',
@@ -721,7 +784,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'none',
-    defaultSetpoint: null,
+    defaultSetpointMin: null,
+    defaultSetpointMax: null,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-PAX-1103',
     seal: 'SL-45001',
@@ -751,7 +815,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-7740',
     seal: 'SL-99501',
@@ -780,7 +845,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-9012',
     seal: 'SL-99610',
@@ -810,7 +876,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'none',
-    defaultSetpoint: null,
+    defaultSetpointMin: null,
+    defaultSetpointMax: null,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-FTL-440',
     seal: 'SL-22109',
@@ -840,7 +907,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'carrier',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-3155',
     seal: 'SL-98755',
@@ -869,7 +937,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'carrier',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-2201',
     seal: 'SL-98011',
@@ -899,7 +968,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-8804',
     seal: 'SL-98120',
@@ -929,7 +999,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-1120',
     seal: 'SL-97044',
@@ -958,7 +1029,8 @@ export const trailers: Trailer[] = [
     trailerType: 'dry',
     lengthFt: 53,
     reeferBrand: 'none',
-    defaultSetpoint: null,
+    defaultSetpointMin: null,
+    defaultSetpointMax: null,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-NX-552',
     seal: 'SL-33018',
@@ -988,7 +1060,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'thermo_king',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-4040',
     seal: 'SL-96551',
@@ -1018,7 +1091,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'carrier',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-6711',
     seal: 'SL-96102',
@@ -1047,7 +1121,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'carrier',
-    defaultSetpoint: 34,
+    defaultSetpointMin: 32,
+    defaultSetpointMax: 36,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-BH-5501',
     seal: 'SL-00000',
@@ -1077,7 +1152,8 @@ export const trailers: Trailer[] = [
     trailerType: 'reefer',
     lengthFt: 53,
     reeferBrand: 'none',
-    defaultSetpoint: null,
+    defaultSetpointMin: null,
+    defaultSetpointMax: null,
     homeSite: SITE.name,
     fleetAssetId: 'ASSET-CX-9901',
     seal: 'SL-00001',
@@ -1412,7 +1488,8 @@ export type AddTrailerInput = {
   telemetrySource?: TelemetrySource
   oemUnitId?: string
   oemLastSync?: string
-  defaultSetpoint: number | null
+  defaultSetpointMin: number | null
+  defaultSetpointMax: number | null
   homeSite: string
   fleetAssetId?: string
   masterNotes?: string

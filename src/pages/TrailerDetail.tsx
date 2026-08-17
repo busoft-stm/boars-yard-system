@@ -21,6 +21,7 @@ import {
   REEFER_BRAND_META,
   TRAILER_TYPE_META,
   deriveTelemetrySource,
+  formatDefaultSetpointRange,
   isThermoKingConnected,
   telemetrySourceLabel,
   canStageOutboundFromYard,
@@ -290,7 +291,7 @@ export function TrailerDetail() {
                 {formatTemp(trailer.actual)}
               </div>
               <div className="set">
-                Setpoint {trailer.setpoint == null ? '—' : `${trailer.setpoint}°F`}
+                Setpoint range {formatDefaultSetpointRange(trailer)}
               </div>
             </div>
 
@@ -332,10 +333,8 @@ export function TrailerDetail() {
                     <strong>{formatTemp(trailer.actual)}</strong>
                   </div>
                   <div className="kv-item">
-                    <label>Set point</label>
-                    <strong>
-                      {trailer.setpoint == null ? '—' : `${trailer.setpoint}°F`}
-                    </strong>
+                    <label>Setpoint range</label>
+                    <strong>{formatDefaultSetpointRange(trailer)}</strong>
                   </div>
                   <div className="kv-item">
                     <label>Fuel level</label>
@@ -382,10 +381,8 @@ export function TrailerDetail() {
                     <strong>{formatTemp(trailer.actual)}</strong>
                   </div>
                   <div className="kv-item">
-                    <label>Set point</label>
-                    <strong>
-                      {trailer.setpoint == null ? '—' : `${trailer.setpoint}°F`}
-                    </strong>
+                    <label>Setpoint range</label>
+                    <strong>{formatDefaultSetpointRange(trailer)}</strong>
                   </div>
                   <div className="kv-item">
                     <label>Fuel level</label>
@@ -686,11 +683,7 @@ export function TrailerDetail() {
             </div>
             <div className="kv-item">
               <label>Default setpoint</label>
-              <strong>
-                {trailer.defaultSetpoint == null
-                  ? '—'
-                  : `${trailer.defaultSetpoint}°F`}
-              </strong>
+              <strong>{formatDefaultSetpointRange(trailer)}</strong>
             </div>
             <div className="kv-item">
               <label>Home site</label>

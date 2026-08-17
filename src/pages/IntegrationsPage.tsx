@@ -287,9 +287,9 @@ function IntegrationsPageInner() {
       </div>
 
       <div className="panel table-wrap" style={{ marginTop: '1rem' }}>
-        <div className="panel-head">
+        <div className="panel-head integrations-logs-head">
           <h2>Integration logs</h2>
-          <div className="btn-row">
+          <div className="integrations-logs-actions">
             {selected ? (
               <button
                 type="button"

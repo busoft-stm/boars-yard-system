@@ -1,0 +1,94 @@
+SMART YARD — MVP EXECUTIVE SUMMARY
+=================================
+
+Source:  MVP_FEATURES.txt
+Date:    13 Aug 2026
+Pilot:   one yard
+
+Executive summary
+-----------------
+The first release is a pilot yard with temperature monitoring. The product
+is Smart Yard Management. It connects to Oracle OTM, which Boar’s Head
+already uses, and proposes Thermo King TracKing, which is not in the
+current system.
+
+Smart Yard does not replace Oracle OTM. It adds TracKing so the yard can
+see live temperature. Cold chain is the main requirement. Boar’s Head
+already has Thermo King units on some trailers; enroll those boxes instead
+of making yard devices the primary temperature feed.
+
+Oracle OTM owns who and when (identity, appointments). Thermo King
+TracKing owns reefer health (setpoint, actual, fuel, alarms). Smart Yard
+owns where the trailer is, Cold Chain status, and exceptions.
+
+In the demo today, Thermo King and Oracle OTM sync are simulated. The MVP
+keeps the same screens and uses real feeds, including new TracKing
+onboarding. First release is read-only on the reefer: Smart Yard does not
+change setpoint or clear alarms.
+
+Next step: Thermo King / the dealer confirms which trailers are on
+TracKing and issues a read-only login. Until then, the mock is the demo.
+
+
+Who owns what
+-------------
+- Oracle OTM: who and when (identity, appointments). Already in use.
+- Thermo King TracKing: reefer health (setpoint, actual, fuel, alarms).
+  Proposed — Boar’s Head has Thermo King units, not TracKing today.
+- Smart Yard: where the trailer is, Cold Chain status, exceptions.
+
+
+In the first release
+--------------------
+Login and roles (Admin, Yard Ops, QA, Gate). Trailer register with
+Thermo King unit ID and setpoint range. Trailer devices at the gate.
+Yard map and slots. Gate check-in / exit. Cold Chain board. Integrations
+page (TracKing and Oracle OTM). Auto-exceptions from TracKing. Dashboard.
+
+
+TracKing in one loop
+--------------------
+Poll the feed. Compare actual temp to the trailer’s range. Set Cold Chain
+status. If out of range, low fuel, alarm, or no signal — auto-create an
+Exception. A person assigns, inspects, and closes it. Smart Yard does not
+change setpoint or clear the alarm on the unit.
+
+
+Visit in five steps
+-------------------
+1. Prepare  — Oracle OTM sync / register, map Thermo King, setpoint range
+2. Arrive   — gate check-in, assign device, park
+3. Monitor  — TracKing poll, Cold Chain
+4. Exception — auto-create, inspect, QA hold if needed, resolve
+5. Depart   — unassign device, gate exit, optional gate-out to Oracle OTM
+
+
+Not in the first release
+------------------------
+Carrier Lynx live feed, full docks, mobile, reports, Insights, remote
+setpoint, multi-yard, replacing Oracle OTM.
+
+
+Done when
+---------
+Boar’s Head reefers mapped. Oracle OTM identity at Gate / Trailer.
+Cold Chain shows TracKing data (target 5–15 min). Excursions create
+exceptions QA can close. Trailer has a slot; exit sets Departed.
+Oracle OTM stays the system of record for planning. TracKing stays the
+system of record for the reefer.
+
+
+Conclusion
+----------
+The first release is enough to run a pilot yard with live temperature.
+Smart Yard does not replace Oracle OTM. It adds Thermo King TracKing so
+the yard can see reefer health and raise exceptions when product is at
+risk.
+
+Keep the mock screens. Turn demo sync into real Oracle OTM and TracKing
+feeds. Read only on the reefer — no remote setpoint, no alarm clear.
+
+This is in scope when Boar’s Head reefers are mapped, appointments show
+at the gate, Cold Chain updates from TracKing, and QA can close an
+exception. Until Thermo King issues a read-only login, the mock is the
+demo.

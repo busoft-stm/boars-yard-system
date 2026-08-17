@@ -12,6 +12,7 @@ import {
   trailerNeedsDock,
   deriveTelemetrySource,
   defaultOemUnitId,
+  defaultSetpointTarget,
   type AddTrailerInput,
   type Ownership,
   type ReeferBrand,
@@ -50,6 +51,7 @@ import { Pagination, usePagination } from '../components/Pagination'
 import { useSnackbar } from '../components/Snackbar'
 import { MaterialIcon } from '../components/MaterialIcon'
 import { TrailerTelemetryBadges } from '../components/OemBadges'
+import { SetpointRangeSlider } from '../components/SetpointRangeSlider'
 import { useYard } from '../yard/YardContext'
 import { useDevices } from '../devices/DevicesContext'
 import { useSmartYard } from '../smart/SmartYardContext'
@@ -142,7 +144,8 @@ export function TrailersPage() {
   const [telemetrySource, setTelemetrySource] =
     useState<TelemetrySource>('thermo_king')
   const [oemUnitId, setOemUnitId] = useState('')
-  const [defaultSetpoint, setDefaultSetpoint] = useState('34')
+  const [defaultSetpointMin, setDefaultSetpointMin] = useState('32')
+  const [defaultSetpointMax, setDefaultSetpointMax] = useState('36')
   const [homeSite, setHomeSite] = useState(SITE.name)
   const [fleetAssetId, setFleetAssetId] = useState('')
   const [masterNotes, setMasterNotes] = useState('')
@@ -305,7 +308,8 @@ export function TrailersPage() {
     setReeferBrand('thermo_king')
     setTelemetrySource('thermo_king')
     setOemUnitId('')
-    setDefaultSetpoint('34')
+    setDefaultSetpointMin('32')
+    setDefaultSetpointMax('36')
     setHomeSite(SITE.name)
     setFleetAssetId('')
     setMasterNotes('')
@@ -335,8 +339,11 @@ export function TrailersPage() {
     setReeferBrand(t.reeferBrand)
     setTelemetrySource(deriveTelemetrySource(t))
     setOemUnitId(t.oemUnitId ?? '')
-    setDefaultSetpoint(
-      t.defaultSetpoint == null ? '' : String(t.defaultSetpoint),
+    setDefaultSetpointMin(
+      t.defaultSetpointMin == null ? '' : String(t.defaultSetpointMin),
+    )
+    setDefaultSetpointMax(
+      t.defaultSetpointMax == null ? '' : String(t.defaultSetpointMax),
     )
     setHomeSite(t.homeSite || SITE.name)
     setFleetAssetId(t.fleetAssetId ?? '')
@@ -368,7 +375,8 @@ export function TrailersPage() {
       setReeferBrand('thermo_king')
       setTelemetrySource('thermo_king')
       setOemUnitId('')
-      setDefaultSetpoint('34')
+      setDefaultSetpointMin('32')
+      setDefaultSetpointMax('36')
       setSetpoint('34')
     } else {
       setCarrier('Carrier partner')
@@ -380,6 +388,8 @@ export function TrailersPage() {
       setReeferBrand('none')
       setTelemetrySource('manual')
       setOemUnitId('')
+      setDefaultSetpointMin('')
+      setDefaultSetpointMax('')
     }
   }
 
@@ -391,7 +401,8 @@ export function TrailersPage() {
       setTelemetrySource('manual')
       setOemUnitId('')
       setTempStatus('na')
-      setDefaultSetpoint('')
+      setDefaultSetpointMin('')
+      setDefaultSetpointMax('')
       setSetpoint('')
       setActual('')
       setFuelPct('')
@@ -415,7 +426,8 @@ export function TrailersPage() {
       if (!telemetry) {
         setTelemetry(true)
         if (tempStatus === 'na') setTempStatus('ok')
-        if (!defaultSetpoint) setDefaultSetpoint('34')
+        if (!defaultSetpointMin) setDefaultSetpointMin('32')
+        if (!defaultSetpointMax) setDefaultSetpointMax('36')
       }
       const src = defaultSourceForForm(next, tel || true)
       setTelemetrySource(src)
@@ -434,8 +446,10 @@ export function TrailersPage() {
     }
 
     const parsedSetpoint = setpoint === '' ? null : Number(setpoint)
-    const parsedDefaultSetpoint =
-      defaultSetpoint === '' ? null : Number(defaultSetpoint)
+    const parsedDefaultMin =
+      defaultSetpointMin === '' ? null : Number(defaultSetpointMin)
+    const parsedDefaultMax =
+      defaultSetpointMax === '' ? null : Number(defaultSetpointMax)
     const parsedActual = actual === '' ? null : Number(actual)
     const parsedFuel = fuelPct === '' ? null : Number(fuelPct)
 
@@ -443,8 +457,20 @@ export function TrailersPage() {
       setError('Setpoint must be a number.')
       return
     }
-    if (parsedDefaultSetpoint != null && Number.isNaN(parsedDefaultSetpoint)) {
-      setError('Default setpoint must be a number.')
+    if (parsedDefaultMin != null && Number.isNaN(parsedDefaultMin)) {
+      setError('Default setpoint min must be a number.')
+      return
+    }
+    if (parsedDefaultMax != null && Number.isNaN(parsedDefaultMax)) {
+      setError('Default setpoint max must be a number.')
+      return
+    }
+    if (
+      parsedDefaultMin != null &&
+      parsedDefaultMax != null &&
+      parsedDefaultMin > parsedDefaultMax
+    ) {
+      setError('Default setpoint min cannot be greater than max.')
       return
     }
 
@@ -479,6 +505,10 @@ export function TrailersPage() {
           defaultOemUnitId({ number: nextNumber, reeferBrand }) ||
           undefined
         : undefined
+    const parsedDefaultSetpoint = defaultSetpointTarget({
+      defaultSetpointMin: parsedDefaultMin,
+      defaultSetpointMax: parsedDefaultMax,
+    })
     const masterPatch = {
       trailerType,
       lengthFt,
@@ -491,7 +521,8 @@ export function TrailersPage() {
             ? '48 sec ago'
             : undefined
           : undefined,
-      defaultSetpoint: parsedDefaultSetpoint,
+      defaultSetpointMin: parsedDefaultMin,
+      defaultSetpointMax: parsedDefaultMax,
       homeSite: homeSite.trim() || SITE.name,
       fleetAssetId: fleetAssetId.trim() || undefined,
       masterNotes: masterNotes.trim() || undefined,
@@ -1122,16 +1153,28 @@ export function TrailersPage() {
                       />
                     </label>
                   ) : null}
-                  <label className="field">
-                    <span>Default setpoint °F</span>
-                    <input
-                      className="search"
-                      value={defaultSetpoint}
-                      onChange={(e) => setDefaultSetpoint(e.target.value)}
-                      placeholder="34"
+                  <div
+                    className="field"
+                    style={{ gridColumn: '1 / -1' }}
+                  >
+                    <SetpointRangeSlider
+                      minValue={
+                        defaultSetpointMin === ''
+                          ? null
+                          : Number(defaultSetpointMin)
+                      }
+                      maxValue={
+                        defaultSetpointMax === ''
+                          ? null
+                          : Number(defaultSetpointMax)
+                      }
                       disabled={trailerType === 'dry' || reeferBrand === 'none'}
+                      onChange={(min, max) => {
+                        setDefaultSetpointMin(String(min))
+                        setDefaultSetpointMax(String(max))
+                      }}
                     />
-                  </label>
+                  </div>
                   <label className="field">
                     <span>Home site</span>
                     <select
@@ -1328,7 +1371,8 @@ export function TrailersPage() {
                 ) : (
                   <p className="trailer-meta" style={{ margin: '0.5rem 0 0' }}>
                     Visit temps and alarms are set at gate check-in / while on
-                    site. Default setpoint is saved on the master record above.
+                    site. Default setpoint range is saved on the master record
+                    above.
                   </p>
                 )}
               </div>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useYard } from '../yard/YardContext'
 import { useSmartYard } from '../smart/SmartYardContext'
-import { gateLaneSupportsDirection } from '../data/trailers'
+import { gateLaneSupportsDirection, formatDefaultSetpointRange } from '../data/trailers'
 import {
   ALL_SMART_CAPABILITIES,
   CAPABILITY_META,
@@ -301,8 +301,10 @@ export function GateCheckInModal({
                     value={actualTemp}
                     onChange={(e) => setActualTemp(e.target.value)}
                     placeholder={
-                      selected?.defaultSetpoint != null
-                        ? `Setpoint ${selected.defaultSetpoint}°F`
+                      selected &&
+                      (selected.defaultSetpointMin != null ||
+                        selected.defaultSetpointMax != null)
+                        ? `Range ${formatDefaultSetpointRange(selected)}`
                         : 'e.g. 34.0'
                     }
                   />

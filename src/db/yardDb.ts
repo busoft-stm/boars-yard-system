@@ -129,6 +129,33 @@ export async function ensureDbSeeded() {
     })
   }
 
+  // One-shot: expand collapsed defaultSetpoint → min/max range on local rows
+  const setpointRange = await db.meta.get('setpoint_range_v1')
+  if (setpointRange?.value !== '1') {
+    const rows = await db.trailers.toArray()
+    await db.transaction('rw', db.trailers, db.meta, async () => {
+      for (const t of rows) {
+        const next = withMasterDefaults(t)
+        const collapsed =
+          next.defaultSetpointMin != null &&
+          next.defaultSetpointMax != null &&
+          next.defaultSetpointMin === next.defaultSetpointMax &&
+          next.reeferBrand !== 'none' &&
+          next.telemetry
+        await db.trailers.put(
+          collapsed
+            ? {
+                ...next,
+                defaultSetpointMin: next.defaultSetpointMin! - 2,
+                defaultSetpointMax: next.defaultSetpointMax! + 2,
+              }
+            : next,
+        )
+      }
+      await db.meta.put({ key: 'setpoint_range_v1', value: '1' })
+    })
+  }
+
   // Ensure register demo units exist for gate check-in
   const extra = await db.meta.get(REGISTER_EXTRA_KEY)
   if (extra?.value !== '1') {

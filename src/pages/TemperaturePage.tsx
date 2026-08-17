@@ -4,6 +4,7 @@ import {
   SITE,
   TELEMETRY_SOURCE_META,
   deriveTelemetrySource,
+  formatDefaultSetpointRange,
   isThermoKingConnected,
   type TempStatus,
   type TelemetrySource,
@@ -411,7 +412,7 @@ export function TemperaturePage() {
                     <div className="temp-cell">
                       <span className="temp-main">{formatTemp(t.actual)}</span>
                       <span className="temp-sub">
-                        Set {t.setpoint == null ? '—' : `${t.setpoint}°F`}
+                        Set {formatDefaultSetpointRange(t)}
                       </span>
                     </div>
                   </td>

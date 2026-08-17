@@ -18,6 +18,7 @@ import {
   zoneFromSlotLabel,
   withMasterDefaults,
   deriveTelemetrySource,
+  defaultSetpointTarget,
   yardMetrics as computeMetrics,
   DEFAULT_YARD_LAYOUT,
   SITE,
@@ -474,7 +475,8 @@ export function YardProvider({ children }: { children: ReactNode }) {
         trailerType: input.trailerType,
         lengthFt: input.lengthFt,
         reeferBrand: input.reeferBrand,
-        defaultSetpoint: input.defaultSetpoint,
+        defaultSetpointMin: input.defaultSetpointMin,
+        defaultSetpointMax: input.defaultSetpointMax,
         homeSite: input.homeSite.trim() || SITE.name,
         fleetAssetId: input.fleetAssetId?.trim() || undefined,
         masterNotes: input.masterNotes?.trim() || undefined,
@@ -484,7 +486,12 @@ export function YardProvider({ children }: { children: ReactNode }) {
         arrivedAt: asRegister ? '—' : nowLabel(),
         arrivedAtMs: asRegister ? undefined : nowMs(),
         dwellHours: asRegister ? 0 : 0.1,
-        setpoint: input.setpoint ?? input.defaultSetpoint,
+        setpoint:
+          input.setpoint ??
+          defaultSetpointTarget({
+            defaultSetpointMin: input.defaultSetpointMin,
+            defaultSetpointMax: input.defaultSetpointMax,
+          }),
         actual: input.actual,
         fuelPct: input.fuelPct,
         tempStatus: input.tempStatus,
@@ -764,7 +771,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         setpoint:
           input.setpoint != null
             ? input.setpoint
-            : (trailer.setpoint ?? trailer.defaultSetpoint),
+            : (trailer.setpoint ?? defaultSetpointTarget(trailer)),
         actual:
           input.actualTemp != null ? input.actualTemp : trailer.actual,
         ...liveTouch(),

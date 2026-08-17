@@ -1,0 +1,201 @@
+SMART YARD — MVP SCOPE
+======================
+
+Pilot:     single yard
+Product:   Smart Yard
+From:      current mock, essentials only
+
+Oracle OTM             already in use (who / when)
+Thermo King TracKing   proposed — BH does not have this today
+                       BH already has Thermo King units on some trailers
+
+Main requirement: cold chain / temperature monitoring.
+Do not replace OTM. Add TracKing so existing TK boxes feed Smart Yard.
+Yard devices are fallback, not the primary temp source.
+
+OTM            identity, carrier, appointments
+TracKing       setpoint, actual temp, fuel, alarms (once onboarded)
+Smart Yard     slot, visit, Cold Chain status, exceptions
+
+
+IN SCOPE
+========
+
+Users
+- Login
+- Roles: Admin, Gate, Yard Ops, QA
+- Add / edit / disable users
+
+Trailers
+- Fleet register
+- Number, ownership, carrier, type, reefer brand
+- Thermo King unit ID
+- Setpoint range (min–max °F)
+- Telemetry source: TracKing / device / manual
+- Sync from OTM
+- Trailer detail: temp vs range, OEM feed, mapped device
+
+Trailer devices
+- Inventory
+- Assign / unassign at gate
+- Alerts only if TracKing or the device has temp
+
+Yards
+- Slot map
+- Assign / move trailer
+- Occupancy
+
+Gates
+- Check-in (seal, lane, device, optional slot)
+- Check-out
+- Live queue
+
+Cold Chain
+- Board: actual, setpoint range, fuel, alarms, source, last update
+- Status: In range / Warming / Excursion / No signal
+- KPIs and filters
+- Sync TracKing
+
+Exceptions
+- Auto-create from TracKing (see process below)
+- Assign → inspect → resolve
+- QA hold
+
+Dashboard
+- On site, excursions, exceptions, low fuel
+
+Integrations
+- TracKing: onboard (new for BH), enroll existing TK units, ingest
+  setpoint / temp / fuel / alarms, connection health, Sync now
+- OTM: appointments, identity, carrier, refs on Gate and Trailer,
+  connection health, Sync now
+- Optional: push gate-in / gate-out to OTM if IT agrees
+
+Shipment planning stays in OTM.
+No remote setpoint from Smart Yard.
+
+
+TRAC KING EXCEPTION AUTOMATION
+==============================
+
+BH does not run TracKing today. Once units are enrolled, Smart Yard
+handles exceptions automatically from the feed. People do not watch
+the TracKing portal. Smart Yard does not change setpoint or clear the
+alarm on the unit.
+
+1. Poll TracKing (scheduled + manual Sync)
+   Pull setpoint, actual temp, fuel, alarms, last report time.
+
+2. Compare to the trailer record
+   Actual vs setpoint range
+   Fuel vs low-fuel threshold (25%)
+   Reefer alarm codes
+   Last sync vs freshness SLA (target 5-15 min)
+
+3. Set Cold Chain status
+   In range / Warming / Excursion / No signal
+   Source = TracKing
+
+4. Auto-create (or update) an Exception — tagged TracKing
+
+   Condition              Exception              SLA      Owner
+   ---------------------- ---------------------- -------- --------
+   Actual above range     Temperature excursion  15 min   QA
+   Actual near max        Warming                45 min   QA
+   Reefer alarm           Reefer alarm           15 min   QA
+   Fuel below 25%         Low fuel               60 min   Yard ops
+   Stale / no report      No signal              45 min   QA / Admin
+
+5. Notify
+   Dashboard, Cold Chain, Exceptions queue.
+
+6. Playbook (person, not the reefer)
+   Notified -> Assign -> Inspect -> Resolve -> Resume
+   Temperature / reefer inspect can set QA hold (no dock / no gate out
+   until cleared).
+
+7. Close
+   QA or ops resolves in Smart Yard after the box is back in range or
+   the unit is handled. TracKing going green does not auto-close the
+   task — someone signs off.
+
+Automation stops at create / notify / hold suggestion.
+It does not command the Thermo King unit.
+
+
+END-TO-END MVP PROCESS
+======================
+
+1. PREPARE                2. ARRIVE                 3. MONITOR (on site)
++---------------------+   +---------------------+   +-------------------------+
+| OTM sync / Register |   | Gate check-in       |   | TracKing sync           |
+| appointments /      |-->| Assign device       |-->| scheduled poll + manual |
+| identity            |   | Park in slot        |   | Sync                    |
+| Map TK unit +       |   +---------------------+   | Cold Chain              |
+| setpoint range      |                             | actual vs range, fuel,  |
++---------------------+                             | alarms                  |
+                                                    +-----------+-------------+
+                                                                |
+                                                                v
+                                                         +-------------+
+                                                         |  In range?  |
+                                                         +------+------+
+                                                           /         \
+                                                        Yes           No
+                                                         |             |
+                                                         |             v
+                                                         |   4. EXCEPTION
+                                                         |   +-------------------------+
+                                                         |   | Auto-create Exception   |
+                                                         |   | tagged TracKing         |
+                                                         |   | Assign -> Inspect       |
+                                                         |   | QA hold if product at   |
+                                                         |   | risk                    |
+                                                         |   | Resolve                 |
+                                                         |   +-----------+-------------+
+                                                         |               |
+                                                         |               | sync repeats
+                                                         |               | while on site
+                                                         |               |
+                                                         +-------+-------+
+                                                                 |
+                                                                 v
+                                                    5. DEPART
+                                                    +-------------------------+
+                                                    | Unassign device         |
+                                                    | Gate exit               |
+                                                    | Optional gate-out to    |
+                                                    | OTM                     |
+                                                    +-------------------------+
+
+E2E path: Register or OTM sync -> map Thermo King + setpoint -> gate in
+and device -> park -> TracKing sync feeds Cold Chain -> exception playbook
+if out of range (loop until clear) -> gate out -> optional OTM.
+
+
+OUT OF SCOPE
+============
+
+- Carrier Lynx
+- Full docks
+- Infrastructure map
+- Mobile, Reports, Analytics, Insights, Architecture
+- Movements log
+- Geofence / BLE as required
+- Multi-yard
+- Replacing OTM appointment UI
+
+
+DONE WHEN
+=========
+
+- BH trailers with Thermo King installed are enrolled in TracKing and
+  mapped with a setpoint range
+- Gate check-in uses OTM identity / appointment
+- Cold Chain shows actual, range, fuel, alarms from TracKing
+- TracKing poll auto-creates a tagged exception (excursion, alarm,
+  low fuel, stale feed) and QA can run the playbook / QA hold
+- QA can assign, inspect, resolve, and apply QA hold
+- Trailer has a slot after park; exit sets Departed
+
+Keep the mock screens. Replace demo sync with real OTM and TracKing.
