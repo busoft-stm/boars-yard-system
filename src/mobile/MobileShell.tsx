@@ -1,7 +1,9 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Suspense } from 'react'
 import { useYard } from '../yard/YardContext'
 import { useAuth } from '../auth/AuthContext'
 import { MaterialIcon } from '../components/MaterialIcon'
+import { RouteFallback } from '../components/RouteFallback'
 
 const tabs: {
   to: string
@@ -91,7 +93,9 @@ export function MobileShell() {
         </div>
 
         <main className="mobile-main">
-          <Outlet />
+          <Suspense fallback={<RouteFallback />}>
+            <Outlet />
+          </Suspense>
         </main>
 
         <nav className="m-tabbar" aria-label="Mobile">

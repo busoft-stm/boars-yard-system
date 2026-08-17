@@ -1,27 +1,8 @@
+import { lazy, Suspense, type ComponentType } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthContext'
 import { RequireAuth } from './auth/RequireAuth'
 import { AppShell } from './AppShell'
-import { CommandCenter } from './pages/CommandCenter'
-import { YardMapPage } from './pages/YardMapPage'
-import { TrailersPage } from './pages/TrailersPage'
-import { TemperaturePage } from './pages/TemperaturePage'
-import { GatePage } from './pages/GatePage'
-import { MovementsPage } from './pages/MovementsPage'
-import { AlertsPage } from './pages/AlertsPage'
-import { TrailerDetail } from './pages/TrailerDetail'
-import { LoginPage } from './pages/LoginPage'
-import { UsersPage } from './pages/UsersPage'
-import { SitesPage } from './pages/SitesPage'
-import { DockPage } from './pages/DockPage'
-import { DevicesPage } from './pages/DevicesPage'
-import { AnalyticsPage } from './pages/AnalyticsPage'
-import { ReportsPage } from './pages/ReportsPage'
-import { InsightsPage } from './pages/InsightsPage'
-import { IntegrationsPage } from './pages/IntegrationsPage'
-import { YardInfrastructurePage } from './pages/YardInfrastructurePage'
-import { YardInfrastructureV2Page } from './pages/YardInfrastructureV2Page'
-import { ArchitecturePage } from './pages/ArchitecturePage'
 import { YardProvider } from './yard/YardContext'
 import { UsersProvider } from './users/UsersContext'
 import { SitesProvider } from './sites/SitesContext'
@@ -30,16 +11,81 @@ import { SmartYardProvider } from './smart/SmartYardContext'
 import { ExceptionsProvider } from './exceptions/ExceptionsContext'
 import { GeofenceProvider } from './geofence/GeofenceContext'
 import { NotificationsProvider } from './notifications/NotificationsContext'
-import { MobileShell } from './mobile/MobileShell'
-import { MobileHome } from './mobile/MobileHome'
-import { MobileScan } from './mobile/MobileScan'
-import { MobileInspect } from './mobile/MobileInspect'
-import { MobileAlerts } from './mobile/MobileAlerts'
-import { MobileMap } from './mobile/MobileMap'
 import { DbBoot } from './db/DbBoot'
 import { SnackbarProvider } from './components/Snackbar'
 import { LiveOpsToasts } from './components/LiveOpsToasts'
 import { GlobalActionTooltips } from './components/GlobalActionTooltips'
+import { RouteFallback } from './components/RouteFallback'
+
+function lazyNamed<M extends Record<string, ComponentType>>(
+  loader: () => Promise<M>,
+  exportName: keyof M & string,
+) {
+  return lazy(async () => {
+    const mod = await loader()
+    return { default: mod[exportName] }
+  })
+}
+
+const LoginPage = lazyNamed(() => import('./pages/LoginPage'), 'LoginPage')
+const CommandCenter = lazyNamed(
+  () => import('./pages/CommandCenter'),
+  'CommandCenter',
+)
+const YardMapPage = lazyNamed(() => import('./pages/YardMapPage'), 'YardMapPage')
+const TrailersPage = lazyNamed(() => import('./pages/TrailersPage'), 'TrailersPage')
+const TemperaturePage = lazyNamed(
+  () => import('./pages/TemperaturePage'),
+  'TemperaturePage',
+)
+const GatePage = lazyNamed(() => import('./pages/GatePage'), 'GatePage')
+const MovementsPage = lazyNamed(
+  () => import('./pages/MovementsPage'),
+  'MovementsPage',
+)
+const AlertsPage = lazyNamed(() => import('./pages/AlertsPage'), 'AlertsPage')
+const TrailerDetail = lazyNamed(
+  () => import('./pages/TrailerDetail'),
+  'TrailerDetail',
+)
+const UsersPage = lazyNamed(() => import('./pages/UsersPage'), 'UsersPage')
+const SitesPage = lazyNamed(() => import('./pages/SitesPage'), 'SitesPage')
+const DockPage = lazyNamed(() => import('./pages/DockPage'), 'DockPage')
+const DevicesPage = lazyNamed(() => import('./pages/DevicesPage'), 'DevicesPage')
+const AnalyticsPage = lazyNamed(
+  () => import('./pages/AnalyticsPage'),
+  'AnalyticsPage',
+)
+const ReportsPage = lazyNamed(() => import('./pages/ReportsPage'), 'ReportsPage')
+const InsightsPage = lazyNamed(() => import('./pages/InsightsPage'), 'InsightsPage')
+const IntegrationsPage = lazyNamed(
+  () => import('./pages/IntegrationsPage'),
+  'IntegrationsPage',
+)
+const YardInfrastructurePage = lazyNamed(
+  () => import('./pages/YardInfrastructurePage'),
+  'YardInfrastructurePage',
+)
+const YardInfrastructureV2Page = lazyNamed(
+  () => import('./pages/YardInfrastructureV2Page'),
+  'YardInfrastructureV2Page',
+)
+const ArchitecturePage = lazyNamed(
+  () => import('./pages/ArchitecturePage'),
+  'ArchitecturePage',
+)
+const MobileShell = lazyNamed(() => import('./mobile/MobileShell'), 'MobileShell')
+const MobileHome = lazyNamed(() => import('./mobile/MobileHome'), 'MobileHome')
+const MobileScan = lazyNamed(() => import('./mobile/MobileScan'), 'MobileScan')
+const MobileInspect = lazyNamed(
+  () => import('./mobile/MobileInspect'),
+  'MobileInspect',
+)
+const MobileAlerts = lazyNamed(
+  () => import('./mobile/MobileAlerts'),
+  'MobileAlerts',
+)
+const MobileMap = lazyNamed(() => import('./mobile/MobileMap'), 'MobileMap')
 
 const routerBasename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
 
@@ -58,6 +104,7 @@ export default function App() {
                   <ExceptionsProvider>
                   <NotificationsProvider>
                   <GeofenceProvider>
+                  <Suspense fallback={<RouteFallback />}>
                   <Routes>
                     <Route path="/login" element={<LoginPage />} />
                     <Route element={<RequireAuth />}>
@@ -127,6 +174,7 @@ export default function App() {
                       </Route>
                     </Route>
                   </Routes>
+                  </Suspense>
                   </GeofenceProvider>
                   </NotificationsProvider>
                   </ExceptionsProvider>

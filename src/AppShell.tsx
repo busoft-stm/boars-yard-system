@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import {
   NavLink,
   Navigate,
@@ -18,6 +18,7 @@ import { BrandLogo } from './components/BrandLogo'
 import { MaterialIcon } from './components/MaterialIcon'
 import { NavIcon, type NavIconName } from './components/NavIcons'
 import { useConfirmDialog } from './components/ConfirmDialog'
+import { RouteFallback } from './components/RouteFallback'
 import { UiSelect } from './components/UiSelect'
 import { roleCanAccess, roleHomePath } from './data/users'
 import { useYard } from './yard/YardContext'
@@ -482,7 +483,9 @@ export function AppShell() {
           {pathBlocked && user ? (
             <Navigate to={roleHomePath(user.role)} replace />
           ) : (
-            <Outlet />
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
           )}
         </main>
       </div>

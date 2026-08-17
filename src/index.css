@@ -110,6 +110,15 @@ a {
   box-sizing: border-box;
 }
 
+.route-fallback {
+  min-height: 40vh;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
 .yard-switch-overlay {
   position: fixed;
   inset: 0;

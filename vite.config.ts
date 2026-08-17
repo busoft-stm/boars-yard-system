@@ -25,4 +25,20 @@ function spaFallback(): Plugin {
 export default defineConfig({
   plugins: [react(), spaFallback()],
   base: '/',
+  build: {
+    chunkSizeWarningLimit: 2000,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'mapbox', test: /node_modules[\\/]mapbox-gl/ },
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|react-dom|scheduler|react-router)/,
+            },
+          ],
+        },
+      },
+    },
+  },
 })
