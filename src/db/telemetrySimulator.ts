@@ -18,7 +18,8 @@ export async function runTelemetryTick(now = Date.now()): Promise<number> {
         next.lastUpdate !== t.lastUpdate ||
         next.fuelPct !== t.fuelPct ||
         next.reeferAlarm !== t.reeferAlarm ||
-        next.lastTelemetrySource !== t.lastTelemetrySource
+        next.lastTelemetrySource !== t.lastTelemetrySource ||
+        next.yardId !== t.yardId
 
       if (changed) {
         await db.trailers.put(next)

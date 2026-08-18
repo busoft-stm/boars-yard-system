@@ -1,5 +1,5 @@
 import { formatRelativeAgo } from '../utils/usFormat'
-import { DEFAULT_YARD, DEFAULT_YARD_ID } from './yards'
+import { DEFAULT_YARD, normalizeTrailerYardId, yardById } from './yards'
 
 export type TempStatus = 'ok' | 'warn' | 'critical' | 'offline' | 'na'
 export type Ownership = 'bh' | 'carrier'
@@ -600,8 +600,8 @@ export function withMasterDefaults(t: Trailer): Trailer {
     oemLastSync,
     defaultSetpointMin,
     defaultSetpointMax,
-    homeSite: t.homeSite?.trim() || SITE.name,
-    yardId: t.yardId === 'ptb' || t.yardId === 'srq' ? 'ptb' : DEFAULT_YARD_ID,
+    homeSite: t.homeSite?.trim() || yardById(normalizeTrailerYardId(t)).name,
+    yardId: normalizeTrailerYardId(t),
     fleetAssetId: t.fleetAssetId,
     masterNotes: t.masterNotes,
   })

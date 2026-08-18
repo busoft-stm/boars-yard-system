@@ -8,6 +8,7 @@ import {
 } from '../data/trailers'
 import { bindSeedRowsToTrailers } from '../data/seedConsistency'
 import { buildAllSiteSeeds } from '../data/siteSeeds'
+import { normalizeTrailerYardId } from '../data/yards'
 import { formatRelativeAgo, formatUsDateTime, formatUsTime } from '../utils/usFormat'
 
 /** Minutes-ago offsets for movement / gate event ordering (newest first). */
@@ -81,7 +82,7 @@ function hydrateMovement(m: Movement, ageMin: number, now: number): Movement {
   const timeMs = now - ageMin * 60 * 1000
   return {
     ...m,
-    yardId: m.yardId ?? 'bhd',
+    yardId: m.yardId ?? normalizeTrailerYardId({ id: m.trailerId, number: m.trailerNumber }),
     timeMs,
     time: formatUsTime(new Date(timeMs)),
   }
@@ -91,7 +92,7 @@ function hydrateGateEvent(g: GateEvent, ageMin: number, now: number): GateEvent 
   const timeMs = now - ageMin * 60 * 1000
   return {
     ...g,
-    yardId: g.yardId ?? 'bhd',
+    yardId: g.yardId ?? normalizeTrailerYardId({ id: g.trailerId, number: g.trailerNumber }),
     timeMs,
     time: formatUsTime(new Date(timeMs)),
   }

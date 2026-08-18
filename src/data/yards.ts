@@ -148,6 +148,22 @@ export function yardIdForUserSite(site: string, catalog?: YardSite[]): YardId {
   return DEFAULT_YARD_ID
 }
 
+/** Resolve a trailer to Groveport (`bhd`) or Petersburg (`ptb`). Prefix wins over a stale yardId. */
+export function normalizeTrailerYardId(t: {
+  yardId?: string
+  id?: string
+  number?: string
+  homeSite?: string
+}): YardId {
+  const hay = `${t.id ?? ''} ${t.number ?? ''}`.toUpperCase()
+  if (/(?:GVP|BH)-\d/.test(hay)) return 'bhd'
+  if (/(?:^|[^A-Z])PT-\d/.test(` ${hay}`)) return 'ptb'
+  const raw = (t.yardId ?? '').toLowerCase()
+  if (raw === 'bhd') return 'bhd'
+  if (raw === 'ptb' || raw === 'srq') return 'ptb'
+  return yardIdForUserSite(t.homeSite ?? '')
+}
+
 /**
  * Yards this user may select in the header dropdown.
  * Disabled sites are omitted. Admin sees every enabled site.

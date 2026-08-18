@@ -309,14 +309,16 @@ export function YardProvider({ children }: { children: ReactNode }) {
       }
       let nextId: YardId = defaultSelectableYardId(selectable)
       if (user) {
+        const fromSite = yardIdForUserSite(user.site, sites)
         const saved = await loadSelectedYardId(user.id)
-        if (saved && selectable.some((y) => y.id === saved)) {
+        if (user.role === 'admin' && saved && selectable.some((y) => y.id === saved)) {
+          nextId = saved as YardId
+        } else if (selectable.some((y) => y.id === fromSite)) {
+          nextId = fromSite
+        } else if (saved && selectable.some((y) => y.id === saved)) {
           nextId = saved as YardId
         } else {
-          const fromSite = yardIdForUserSite(user.site, sites)
-          nextId = selectable.some((y) => y.id === fromSite)
-            ? fromSite
-            : defaultSelectableYardId(selectable)
+          nextId = defaultSelectableYardId(selectable)
         }
       }
       if (cancelled) return
@@ -330,6 +332,9 @@ export function YardProvider({ children }: { children: ReactNode }) {
     }
 
     setReady(false)
+    setTrailers([])
+    setMovements([])
+    setGateEvents([])
     void boot()
     return () => {
       cancelled = true

@@ -1,0 +1,1 @@
+import{t as e}from"./react-vendor-BcVfbJWC.js";var t=e();function n({name:e,size:n=20,className:r=``,filled:i=!1,weight:a=400,opticalSize:o=24}){let s={fontSize:n,fontVariationSettings:`'FILL' ${+!!i}, 'wght' ${a}, 'GRAD' 0, 'opsz' ${o}`};return(0,t.jsx)(`span`,{className:`material-symbols-outlined ${r}`.trim(),style:s,"aria-hidden":!0,children:e})}export{n as t};

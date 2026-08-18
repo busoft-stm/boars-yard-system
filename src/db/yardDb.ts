@@ -12,7 +12,7 @@ import {
 } from '../data/trailers'
 import { seedUsers, type ManagedUser, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE, GROVEPORT_SITE, PETERSBURG_SITE, normalizeUserSite, normalizeUserSites } from '../data/users'
 import { seedDevices, type YardDevice } from '../data/platform'
-import { DEFAULT_YARD_ID, YARD_SITES, withSiteDefaults, type YardId, type YardSite } from '../data/yards'
+import { DEFAULT_YARD_ID, YARD_SITES, withSiteDefaults, normalizeTrailerYardId, type YardId, type YardSite } from '../data/yards'
 import {
   bindSeedRowsToTrailers,
   CARRIER_PREFIX_REMAP,
@@ -75,8 +75,22 @@ class BoarsHeadYardDB extends Dexie {
         meta: 'key',
       })
       .upgrade(async (tx) => {
-        const stamp = (row: { yardId?: string }) => {
-          if (!row.yardId) row.yardId = DEFAULT_YARD_ID
+        const stamp = (row: {
+          yardId?: string
+          id?: string
+          trailerId?: string
+          trailerNumber?: string
+          number?: string
+          homeSite?: string
+        }) => {
+          if (!row.yardId) {
+            row.yardId = normalizeTrailerYardId({
+              yardId: row.yardId,
+              id: row.trailerId ?? row.id,
+              number: row.trailerNumber ?? row.number,
+              homeSite: row.homeSite,
+            })
+          }
         }
         await tx.table('trailers').toCollection().modify(stamp)
         await tx.table('movements').toCollection().modify(stamp)
@@ -102,6 +116,7 @@ const DEVICES_SEEDED_KEY = 'devices_seeded_v2'
 const REGISTER_EXTRA_KEY = 'register_extra_v1'
 const YARD_LAYOUT_KEY = 'yard_layout_v1'
 const LIVE_SEED_V5 = 'live_seed_v5'
+const LIVE_SEED_V6 = 'live_seed_v6'
 const PETERSBURG_DEVICES_KEY = 'petersburg_devices_v1'
 const SITE_CATALOG_V2_KEY = 'site_catalog_groveport_petersburg_v1'
 const BH_PREFIX_KEY = 'bh_register_prefix_v1'
@@ -375,13 +390,29 @@ export async function ensureDbSeeded() {
   if (missingYard.length) {
     await db.transaction('rw', db.trailers, db.movements, db.gateEvents, async () => {
       for (const t of await db.trailers.toArray()) {
-        if (!t.yardId) await db.trailers.put({ ...t, yardId: DEFAULT_YARD_ID })
+        if (!t.yardId) await db.trailers.put({ ...t, yardId: normalizeTrailerYardId(t) })
       }
       for (const m of await db.movements.toArray()) {
-        if (!m.yardId) await db.movements.put({ ...m, yardId: DEFAULT_YARD_ID })
+        if (!m.yardId) {
+          await db.movements.put({
+            ...m,
+            yardId: normalizeTrailerYardId({
+              id: m.trailerId,
+              number: m.trailerNumber,
+            }),
+          })
+        }
       }
       for (const g of await db.gateEvents.toArray()) {
-        if (!g.yardId) await db.gateEvents.put({ ...g, yardId: DEFAULT_YARD_ID })
+        if (!g.yardId) {
+          await db.gateEvents.put({
+            ...g,
+            yardId: normalizeTrailerYardId({
+              id: g.trailerId,
+              number: g.trailerNumber,
+            }),
+          })
+        }
       }
     })
   }
@@ -414,6 +445,36 @@ export async function ensureDbSeeded() {
     )
   }
 
+  const liveSeedV6 = await db.meta.get(LIVE_SEED_V6)
+  if (liveSeedV6?.value !== '1') {
+    const { trailers, movements, gateEvents } = buildLiveSeed()
+    await db.transaction(
+      'rw',
+      db.trailers,
+      db.movements,
+      db.gateEvents,
+      db.meta,
+      async () => {
+        await db.trailers.clear()
+        await db.movements.clear()
+        await db.gateEvents.clear()
+        await db.trailers.bulkAdd(trailers)
+        await db.movements.bulkAdd(movements)
+        await db.gateEvents.bulkAdd(gateEvents)
+        const ptbLayout = await db.meta.get(yardLayoutMetaKey('ptb'))
+        if (!ptbLayout?.value) {
+          await db.meta.put({
+            key: yardLayoutMetaKey('ptb'),
+            value: JSON.stringify(PETERSBURG_YARD_LAYOUT),
+          })
+        }
+        await db.meta.put({ key: LIVE_SEED_V6, value: '1' })
+      },
+    )
+  }
+
+  await splitCollapsedYardIds()
+
   const petersburgDevices = await db.meta.get(PETERSBURG_DEVICES_KEY)
   if (petersburgDevices?.value !== '1') {
     const ptDevices = seedDevices.filter(
@@ -432,6 +493,42 @@ export async function ensureDbSeeded() {
   await migrateSiteCatalogV2()
   await remapCarrierPrefixTrailers()
   await sanitizeMovementAndGateRefs()
+}
+
+async function splitCollapsedYardIds() {
+  const trailers = await db.trailers.toArray()
+  const trailerYard = new Map<string, YardId>()
+  const trailerFixes: Trailer[] = []
+
+  for (const t of trailers) {
+    const yardId = normalizeTrailerYardId(t)
+    trailerYard.set(t.id, yardId)
+    if (t.yardId !== yardId) trailerFixes.push({ ...t, yardId })
+  }
+
+  const movementFixes: Movement[] = []
+  for (const m of await db.movements.toArray()) {
+    const yardId =
+      trailerYard.get(m.trailerId) ??
+      normalizeTrailerYardId({ id: m.trailerId, number: m.trailerNumber, yardId: m.yardId })
+    if (m.yardId !== yardId) movementFixes.push({ ...m, yardId })
+  }
+
+  const gateFixes: GateEvent[] = []
+  for (const g of await db.gateEvents.toArray()) {
+    const yardId =
+      trailerYard.get(g.trailerId) ??
+      normalizeTrailerYardId({ id: g.trailerId, number: g.trailerNumber, yardId: g.yardId })
+    if (g.yardId !== yardId) gateFixes.push({ ...g, yardId })
+  }
+
+  if (!trailerFixes.length && !movementFixes.length && !gateFixes.length) return
+
+  await db.transaction('rw', db.trailers, db.movements, db.gateEvents, async () => {
+    for (const t of trailerFixes) await db.trailers.put(t)
+    for (const m of movementFixes) await db.movements.put(m)
+    for (const g of gateFixes) await db.gateEvents.put(g)
+  })
 }
 
 async function ensureSitesSeeded() {
