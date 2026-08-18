@@ -1,5 +1,5 @@
 import { formatRelativeAgo } from '../utils/usFormat'
-import { DEFAULT_YARD, normalizeTrailerYardId, yardById } from './yards'
+import { normalizeTrailerYardId, yardById, YARD_SITES } from './yards'
 
 export type TempStatus = 'ok' | 'warn' | 'critical' | 'offline' | 'na'
 export type Ownership = 'bh' | 'carrier'
@@ -392,12 +392,15 @@ function hist(base: number, drift: number[]): TempPoint[] {
   }))
 }
 
+const GROVEPORT_SITE_META = YARD_SITES.find((s) => s.id === 'bhd')!
+
+/** Groveport catalog metadata — trailers.ts is the Groveport, Ohio seed. */
 export const SITE = {
-  name: DEFAULT_YARD.name,
-  code: DEFAULT_YARD.code,
-  region: DEFAULT_YARD.region,
-  timezone: DEFAULT_YARD.timezone,
-  asOf: DEFAULT_YARD.asOf,
+  name: GROVEPORT_SITE_META.name,
+  code: GROVEPORT_SITE_META.code,
+  region: GROVEPORT_SITE_META.region,
+  timezone: GROVEPORT_SITE_META.timezone,
+  asOf: GROVEPORT_SITE_META.asOf,
 }
 
 export const PETERSBURG_YARD_LAYOUT: YardLayout = {
@@ -439,21 +442,26 @@ export function defaultOemUnitId(
   return undefined
 }
 
-/** Next Smart Yard trailer number (GVP-#####), unique against existing rows. */
+/** Next Smart Yard trailer number for the selected site, unique against existing rows. */
 export function nextSmartYardTrailerNumber(
   existing: Pick<Trailer, 'number'>[],
+  yardId: string = 'bhd',
 ): string {
+  const prefix = yardId === 'ptb' ? 'PT' : 'GVP'
   const used = new Set(existing.map((t) => t.number.trim().toUpperCase()))
-  let max = 10000
+  let max = yardId === 'ptb' ? 4100 : 10000
+  const prefixRe = new RegExp(`^${prefix}-(\\d+)$`, 'i')
   for (const t of existing) {
-    const n = parseInt(t.number.replace(/\D/g, ''), 10)
+    const match = prefixRe.exec(t.number.trim())
+    if (!match) continue
+    const n = Number(match[1])
     if (!Number.isNaN(n) && n > max) max = n
   }
   let next = max + 1
-  let candidate = `GVP-${next}`
+  let candidate = `${prefix}-${next}`
   while (used.has(candidate)) {
     next += 1
-    candidate = `GVP-${next}`
+    candidate = `${prefix}-${next}`
   }
   return candidate
 }

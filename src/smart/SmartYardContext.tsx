@@ -39,6 +39,7 @@ import {
   type BleAnchor,
 } from '../data/smartEnterprise'
 import {
+  inferSeedYardId,
   textMatchesYardTrailers,
   yardTrailerNumberSet,
 } from '../data/seedConsistency'
@@ -132,7 +133,7 @@ type SmartYardContextValue = {
 const SmartYardContext = createContext<SmartYardContextValue | null>(null)
 
 export function SmartYardProvider({ children }: { children: ReactNode }) {
-  const { trailers } = useYard()
+  const { trailers, selectedYardId } = useYard()
   const [devices, setDevices] = useState<UnifiedSmartDevice[]>(() =>
     structuredClone(seedUnifiedDevices),
   )
@@ -193,10 +194,16 @@ export function SmartYardProvider({ children }: { children: ReactNode }) {
   const visibleDevices = useMemo(
     () =>
       devices.filter((d) => {
-        if (!d.assignedTrailer) return true
-        return yardTrailerNumbers.has(d.assignedTrailer.trim().toUpperCase())
+        if (d.assignedTrailer) {
+          return yardTrailerNumbers.has(d.assignedTrailer.trim().toUpperCase())
+        }
+        return (
+          inferSeedYardId(
+            `${d.id} ${d.serialNumber ?? ''} ${d.registerNote ?? ''}`,
+          ) === selectedYardId
+        )
       }),
-    [devices, yardTrailerNumbers],
+    [devices, yardTrailerNumbers, selectedYardId],
   )
 
   const visibleInfraMovements = useMemo(

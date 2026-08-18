@@ -16,6 +16,7 @@ import {
 import { useYard } from '../yard/YardContext'
 import { useSmartYard } from '../smart/SmartYardContext'
 import { useNotifications } from '../notifications/NotificationsContext'
+import { yardTrailerNumberSet } from '../data/seedConsistency'
 import { formatUsTime } from '../utils/usFormat'
 
 type GeofenceContextValue = {
@@ -49,8 +50,27 @@ export function GeofenceProvider({ children }: { children: ReactNode }) {
   )
   const notifiedIds = useRef(new Set<string>())
 
+  const yardTrailerNumbers = useMemo(
+    () => yardTrailerNumberSet(trailers),
+    [trailers],
+  )
+  const yardTrailerIds = useMemo(
+    () => new Set(trailers.map((t) => t.id)),
+    [trailers],
+  )
+
+  const visibleEvents = useMemo(
+    () =>
+      events.filter(
+        (e) =>
+          yardTrailerIds.has(e.trailerId) ||
+          yardTrailerNumbers.has(e.trailerNumber.trim().toUpperCase()),
+      ),
+    [events, yardTrailerIds, yardTrailerNumbers],
+  )
+
   useEffect(() => {
-    for (const ev of events) {
+    for (const ev of visibleEvents) {
       if (ev.acknowledged || notifiedIds.current.has(ev.id)) continue
       if (ev.type === 'leave_yard' && ev.needsDeviceRecovery) {
         notifiedIds.current.add(ev.id)
@@ -70,7 +90,7 @@ export function GeofenceProvider({ children }: { children: ReactNode }) {
         })
       }
     }
-  }, [events, pushNotification])
+  }, [visibleEvents, pushNotification])
 
   const acknowledge = useCallback((id: string) => {
     setEvents((prev) =>
@@ -157,21 +177,21 @@ export function GeofenceProvider({ children }: { children: ReactNode }) {
 
   const pendingRecovery = useMemo(
     () =>
-      events.filter(
+      visibleEvents.filter(
         (e) =>
           !e.acknowledged && e.type === 'leave_yard' && e.needsDeviceRecovery,
       ),
-    [events],
+    [visibleEvents],
   )
 
   const unacknowledged = useMemo(
-    () => events.filter((e) => !e.acknowledged),
-    [events],
+    () => visibleEvents.filter((e) => !e.acknowledged),
+    [visibleEvents],
   )
 
   const value = useMemo(
     () => ({
-      events,
+      events: visibleEvents,
       pendingRecovery,
       unacknowledged,
       acknowledge,
@@ -181,7 +201,7 @@ export function GeofenceProvider({ children }: { children: ReactNode }) {
       simulateLeave,
     }),
     [
-      events,
+      visibleEvents,
       pendingRecovery,
       unacknowledged,
       acknowledge,

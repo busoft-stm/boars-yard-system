@@ -575,7 +575,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
       const existing = await db.trailers.toArray()
       let number = input.number.trim().toUpperCase()
       if (!number || existing.some((t) => t.number.toUpperCase() === number)) {
-        number = nextSmartYardTrailerNumber(existing)
+        number = nextSmartYardTrailerNumber(existing, selectedYardIdRef.current)
       }
       const baseId = slugId(number) || `trailer-${Date.now()}`
       let id = baseId

@@ -164,7 +164,7 @@ export function TrailerRegisterModal({
       return
     }
 
-    setNumber(nextSmartYardTrailerNumber(trailers))
+    setNumber(nextSmartYardTrailerNumber(trailers, selectedYard.id))
     setOwnership('bh')
     setCarrier("Boar’s Head")
     setProduct('Deli meats · chilled')

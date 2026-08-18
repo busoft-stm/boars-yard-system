@@ -117,6 +117,7 @@ const REGISTER_EXTRA_KEY = 'register_extra_v1'
 const YARD_LAYOUT_KEY = 'yard_layout_v1'
 const LIVE_SEED_V5 = 'live_seed_v5'
 const LIVE_SEED_V6 = 'live_seed_v6'
+const LIVE_SEED_V7 = 'live_seed_v7'
 const PETERSBURG_DEVICES_KEY = 'petersburg_devices_v1'
 const SITE_CATALOG_V2_KEY = 'site_catalog_groveport_petersburg_v1'
 const BH_PREFIX_KEY = 'bh_register_prefix_v1'
@@ -469,6 +470,27 @@ export async function ensureDbSeeded() {
           })
         }
         await db.meta.put({ key: LIVE_SEED_V6, value: '1' })
+      },
+    )
+  }
+
+  const liveSeedV7 = await db.meta.get(LIVE_SEED_V7)
+  if (liveSeedV7?.value !== '1') {
+    const { trailers, movements, gateEvents } = buildLiveSeed()
+    await db.transaction(
+      'rw',
+      db.trailers,
+      db.movements,
+      db.gateEvents,
+      db.meta,
+      async () => {
+        await db.trailers.clear()
+        await db.movements.clear()
+        await db.gateEvents.clear()
+        await db.trailers.bulkAdd(trailers)
+        await db.movements.bulkAdd(movements)
+        await db.gateEvents.bulkAdd(gateEvents)
+        await db.meta.put({ key: LIVE_SEED_V7, value: '1' })
       },
     )
   }
