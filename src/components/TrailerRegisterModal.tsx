@@ -267,7 +267,7 @@ export function TrailerRegisterModal({
       setTelemetrySource(src)
       setOemUnitId(
         defaultOemUnitId({
-          number: number.trim() || 'BH-0000',
+          number: number.trim() || 'GVP-0000',
           reeferBrand: next,
         }) ?? '',
       )
@@ -523,7 +523,7 @@ export function TrailerRegisterModal({
                     className="search"
                     value={fleetAssetId}
                     onChange={(e) => setFleetAssetId(e.target.value)}
-                    placeholder="ASSET-BH-5501 (optional)"
+                    placeholder="ASSET-GVP-5501 (optional)"
                     autoFocus
                   />
                 </label>
@@ -620,7 +620,7 @@ export function TrailerRegisterModal({
                       onChange={(e) => setOemUnitId(e.target.value)}
                       placeholder={
                         defaultOemUnitId({
-                          number: number.trim() || 'BH-0000',
+                          number: number.trim() || 'GVP-0000',
                           reeferBrand,
                         }) ?? 'TK-00000'
                       }

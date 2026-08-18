@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { AuthUser } from '../auth/types'
 import {
-  SARASOTA_YARD_LAYOUT,
+  PETERSBURG_YARD_LAYOUT,
   defaultLayoutForYard,
   normalizeYardLayout,
   withMasterDefaults,
@@ -10,16 +10,15 @@ import {
   type Trailer,
   type YardLayout,
 } from '../data/trailers'
-import { seedUsers, type ManagedUser, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE, normalizeUserSite, normalizeUserSites } from '../data/users'
+import { seedUsers, type ManagedUser, DEFAULT_USER_PASSWORD, DEFAULT_USER_SITE, GROVEPORT_SITE, PETERSBURG_SITE, normalizeUserSite, normalizeUserSites } from '../data/users'
 import { seedDevices, type YardDevice } from '../data/platform'
-import { DEFAULT_YARD_ID, YARD_SITES, withSiteDefaults, type YardSite } from '../data/yards'
-import { buildSarasotaSeed } from '../data/sarasotaSeed'
+import { DEFAULT_YARD_ID, YARD_SITES, withSiteDefaults, type YardId, type YardSite } from '../data/yards'
 import {
   bindSeedRowsToTrailers,
   CARRIER_PREFIX_REMAP,
   LEGACY_GATE_TRAILER_FIX,
 } from '../data/seedConsistency'
-import { buildLiveSeed, hydrateTrailerSeed } from './liveSeed'
+import { buildLiveSeed } from './liveSeed'
 
 type MetaRow = { key: string; value: string }
 
@@ -102,8 +101,9 @@ const LIVE_SEED_V3 = 'live_seed_v3'
 const DEVICES_SEEDED_KEY = 'devices_seeded_v2'
 const REGISTER_EXTRA_KEY = 'register_extra_v1'
 const YARD_LAYOUT_KEY = 'yard_layout_v1'
-const SARASOTA_SEED_KEY = 'sarasota_seed_v2'
-const PLATFORM_SR_DEVICES_KEY = 'platform_sr_devices_v1'
+const LIVE_SEED_V5 = 'live_seed_v5'
+const PETERSBURG_DEVICES_KEY = 'petersburg_devices_v1'
+const SITE_CATALOG_V2_KEY = 'site_catalog_groveport_petersburg_v1'
 const BH_PREFIX_KEY = 'bh_register_prefix_v1'
 const AUTH_KEY = 'auth_session'
 
@@ -206,7 +206,7 @@ export async function ensureDbSeeded() {
   const extra = await db.meta.get(REGISTER_EXTRA_KEY)
   if (extra?.value !== '1') {
     const extras = (await db.trailers.toArray()).filter(
-      (t) => t.id === 'bh-5501' || t.id === 'bh-9901' || t.id === 'cx-9901',
+      (t) => t.id === 'gvp-5501' || t.id === 'gvp-9901' || t.id === 'cx-9901',
     )
     await db.transaction('rw', db.trailers, db.meta, async () => {
       for (const t of extras) {
@@ -311,11 +311,44 @@ export async function ensureDbSeeded() {
     })
   }
 
+  const defaultYardPtb = await db.meta.get('default_yard_ptb_v1')
+  if (defaultYardPtb?.value !== '1') {
+    await db.transaction('rw', db.users, db.meta, async () => {
+      const users = await db.users.toArray()
+      for (const u of users) {
+        if (u.id === 'u-viewer') {
+          if (u.site !== GROVEPORT_SITE || u.sites?.[0] !== GROVEPORT_SITE) {
+            await db.users.put({ ...u, site: GROVEPORT_SITE, sites: [GROVEPORT_SITE] })
+          }
+          continue
+        }
+        const sites = normalizeUserSites(
+          u.sites?.map((s) =>
+            s === GROVEPORT_SITE || s === 'Groveport, Ohio' ? PETERSBURG_SITE : s,
+          ),
+          u.site === GROVEPORT_SITE || u.site === 'Groveport, Ohio'
+            ? PETERSBURG_SITE
+            : u.site,
+        )
+        if (u.site !== sites[0] || u.sites?.join('|') !== sites.join('|')) {
+          await db.users.put({ ...u, site: sites[0] ?? DEFAULT_USER_SITE, sites })
+        }
+      }
+      const metaRows = await db.meta.toArray()
+      for (const row of metaRows) {
+        if (row.key.startsWith('selected_yard:') && row.value === 'bhd') {
+          await db.meta.put({ key: row.key, value: 'ptb' })
+        }
+      }
+      await db.meta.put({ key: 'default_yard_ptb_v1', value: '1' })
+    })
+  }
+
   // Patch low-fuel demo level so Exceptions list includes Low fuel rows
   const lowFuelPatch = await db.meta.get('low_fuel_exception_v1')
   if (lowFuelPatch?.value !== '1') {
     await db.transaction('rw', db.trailers, db.meta, async () => {
-      const bh9012 = await db.trailers.get('bh-9012')
+      const bh9012 = await db.trailers.get('gvp-9012')
       if (bh9012 && (bh9012.fuelPct == null || bh9012.fuelPct >= 25)) {
         await db.trailers.put({ ...bh9012, fuelPct: 22 })
       }
@@ -324,7 +357,7 @@ export async function ensureDbSeeded() {
   }
 
   // If BH-2440 (was FTL-440) is parked but still has an open gate event, mark the gate cleared
-  const ftlIds = ['bh-2440', 'ftl-440']
+  const ftlIds = ['gvp-2440', 'ftl-440']
   for (const trailerId of ftlIds) {
     const ftlGates = await db.gateEvents.where('trailerId').equals(trailerId).toArray()
     const ftl = await db.trailers.get(trailerId)
@@ -353,10 +386,9 @@ export async function ensureDbSeeded() {
     })
   }
 
-  const sarasotaSeeded = await db.meta.get(SARASOTA_SEED_KEY)
-  if (sarasotaSeeded?.value !== '1') {
-    const now = Date.now()
-    const seed = buildSarasotaSeed()
+  const liveSeedV5 = await db.meta.get(LIVE_SEED_V5)
+  if (liveSeedV5?.value !== '1') {
+    const { trailers, movements, gateEvents } = buildLiveSeed()
     await db.transaction(
       'rw',
       db.trailers,
@@ -364,59 +396,40 @@ export async function ensureDbSeeded() {
       db.gateEvents,
       db.meta,
       async () => {
-        for (const t of seed.trailers) {
-          const existing = await db.trailers.get(t.id)
-          if (!existing) {
-            await db.trailers.put(hydrateTrailerSeed({ ...t, yardId: 'srq' }, now))
-          }
-        }
-        for (const [i, m] of seed.movements.entries()) {
-          const existing = await db.movements.get(m.id)
-          if (!existing) {
-            await db.movements.put({
-              ...m,
-              yardId: 'srq',
-              timeMs: now - (20 + i * 40) * 60 * 1000,
-            })
-          }
-        }
-        for (const [i, g] of seed.gateEvents.entries()) {
-          const existing = await db.gateEvents.get(g.id)
-          if (!existing) {
-            await db.gateEvents.put({
-              ...g,
-              yardId: 'srq',
-              timeMs: now - (18 + i * 90) * 60 * 1000,
-            })
-          }
-        }
-        const layoutRow = await db.meta.get(yardLayoutMetaKey('srq'))
-        if (!layoutRow?.value) {
+        await db.trailers.clear()
+        await db.movements.clear()
+        await db.gateEvents.clear()
+        await db.trailers.bulkAdd(trailers)
+        await db.movements.bulkAdd(movements)
+        await db.gateEvents.bulkAdd(gateEvents)
+        const ptbLayout = await db.meta.get(yardLayoutMetaKey('ptb'))
+        if (!ptbLayout?.value) {
           await db.meta.put({
-            key: yardLayoutMetaKey('srq'),
-            value: JSON.stringify(SARASOTA_YARD_LAYOUT),
+            key: yardLayoutMetaKey('ptb'),
+            value: JSON.stringify(PETERSBURG_YARD_LAYOUT),
           })
         }
-        await db.meta.put({ key: SARASOTA_SEED_KEY, value: '1' })
+        await db.meta.put({ key: LIVE_SEED_V5, value: '1' })
       },
     )
   }
 
-  const platformSr = await db.meta.get(PLATFORM_SR_DEVICES_KEY)
-  if (platformSr?.value !== '1') {
-    const srDevices = seedDevices.filter(
-      (d) => d.id === 'tk-sr4101' || d.id === 'tk-sr4106',
+  const petersburgDevices = await db.meta.get(PETERSBURG_DEVICES_KEY)
+  if (petersburgDevices?.value !== '1') {
+    const ptDevices = seedDevices.filter(
+      (d) => d.id === 'tk-pt4101' || d.id === 'tk-pt4106',
     )
     await db.transaction('rw', db.devices, db.meta, async () => {
-      for (const d of srDevices) {
+      for (const d of ptDevices) {
         const existing = await db.devices.get(d.id)
         if (!existing) await db.devices.put(d)
       }
-      await db.meta.put({ key: PLATFORM_SR_DEVICES_KEY, value: '1' })
+      await db.meta.put({ key: PETERSBURG_DEVICES_KEY, value: '1' })
     })
   }
 
   await ensureSitesSeeded()
+  await migrateSiteCatalogV2()
   await remapCarrierPrefixTrailers()
   await sanitizeMovementAndGateRefs()
 }
@@ -429,11 +442,98 @@ async function ensureSitesSeeded() {
       const existing = byId.get(seed.id)
       if (!existing) {
         await db.sites.put(withSiteDefaults(seed))
-      } else if (!existing.status) {
-        await db.sites.put(withSiteDefaults(existing))
+      } else {
+        await db.sites.put(
+          withSiteDefaults({
+            ...existing,
+            name: seed.name,
+            code: seed.code,
+            city: seed.city,
+            region: seed.region,
+            timezone: seed.timezone,
+            status: existing.status ?? seed.status,
+          }),
+        )
       }
     }
+    if (byId.has('srq' as YardId)) {
+      await db.sites.delete('srq' as YardId)
+    }
   })
+}
+
+async function migrateSiteCatalogV2() {
+  const done = await db.meta.get(SITE_CATALOG_V2_KEY)
+  if (done?.value === '1') return
+
+  const groveportName = YARD_SITES.find((s) => s.id === 'bhd')!.name
+  const petersburgName = YARD_SITES.find((s) => s.id === 'ptb')!.name
+  const legacyGroveportNames = new Set([
+    "Boar's Head Distribution Center",
+    'Groveport Distribution Center',
+    'Groveport',
+    'Groveport, OH',
+    'Primary DC',
+  ])
+  const legacyPetersburgNames = new Set([
+    'Sarasota Distribution Center',
+    'Sarasota',
+    'Sarasota, FL',
+  ])
+
+  await db.transaction(
+    'rw',
+    [db.sites, db.users, db.trailers, db.movements, db.gateEvents, db.meta],
+    async () => {
+      for (const seed of YARD_SITES) {
+        await db.sites.put(withSiteDefaults(seed))
+      }
+      if (await db.sites.get('srq' as YardId)) {
+        await db.sites.delete('srq' as YardId)
+      }
+
+      for (const t of await db.trailers.toArray()) {
+        let homeSite = t.homeSite
+        if (!homeSite?.trim() || legacyGroveportNames.has(homeSite)) {
+          homeSite = groveportName
+        } else if (legacyPetersburgNames.has(homeSite)) {
+          homeSite = petersburgName
+        }
+        const yardId =
+          t.yardId === ('srq' as YardId) || t.yardId === 'ptb' ? 'ptb' : t.yardId
+        if (homeSite !== t.homeSite || yardId !== t.yardId) {
+          await db.trailers.put({ ...t, homeSite, yardId })
+        }
+      }
+
+      for (const m of await db.movements.toArray()) {
+        if (m.yardId === ('srq' as YardId)) {
+          await db.movements.put({ ...m, yardId: 'ptb' })
+        }
+      }
+
+      for (const g of await db.gateEvents.toArray()) {
+        if (g.yardId === ('srq' as YardId)) {
+          await db.gateEvents.put({ ...g, yardId: 'ptb' })
+        }
+      }
+
+      for (const u of await db.users.toArray()) {
+        const site =
+          legacyGroveportNames.has(u.site) || !u.site?.trim()
+            ? groveportName
+            : legacyPetersburgNames.has(u.site)
+              ? petersburgName
+              : normalizeUserSite(u.site)
+        const sites = normalizeUserSites(u.sites, site)
+        if (site !== u.site || sites.join('|') !== (u.sites ?? []).join('|')) {
+          await db.users.put({ ...u, site, sites })
+        }
+      }
+
+      await db.meta.put({ key: SITE_CATALOG_V2_KEY, value: '1' })
+    },
+  )
 }
 
 async function remapCarrierPrefixTrailers() {

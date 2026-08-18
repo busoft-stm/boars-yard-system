@@ -101,10 +101,6 @@ export function LoginPage() {
               {busy ? 'Signing in…' : 'Sign in to Yard'}
             </button>
           </form>
-
-          <p className="login-footnote">
-            Demo accounts use password: <strong>yard-demo</strong>
-          </p>
         </div>
       </main>
     </div>

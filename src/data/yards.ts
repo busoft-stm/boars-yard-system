@@ -46,7 +46,7 @@ export function usTimezoneLabel(value: string) {
   return US_TIMEZONES.find((z) => z.id === id)?.label ?? 'Eastern Time (ET)'
 }
 
-export type YardId = 'bhd' | 'srq'
+export type YardId = 'bhd' | 'ptb'
 export type SiteStatus = 'active' | 'disabled'
 
 export type YardSite = {
@@ -64,29 +64,30 @@ const DEMO_AS_OF = 'Tue, Jul 14, 2026 · 2:14 PM ET'
 
 export const YARD_SITES: YardSite[] = [
   {
+    id: 'ptb',
+    name: 'Petersburg, Virginia',
+    code: 'PTB',
+    region: 'VA',
+    city: 'Petersburg',
+    timezone: 'America/New_York',
+    asOf: DEMO_AS_OF,
+    status: 'active',
+  },
+  {
     id: 'bhd',
-    name: "Boar's Head Distribution Center",
-    code: 'BHD',
+    name: 'Groveport, Ohio',
+    code: 'GVP',
     region: 'OH',
     city: 'Groveport',
     timezone: 'America/New_York',
     asOf: DEMO_AS_OF,
     status: 'active',
   },
-  {
-    id: 'srq',
-    name: 'Sarasota Distribution Center',
-    code: 'SRQ',
-    region: 'FL',
-    city: 'Sarasota',
-    timezone: 'America/New_York',
-    asOf: DEMO_AS_OF,
-    status: 'active',
-  },
 ]
 
-export const DEFAULT_YARD_ID: YardId = 'bhd'
-export const DEFAULT_YARD = YARD_SITES[0]!
+export const DEFAULT_YARD_ID: YardId = 'ptb'
+export const DEFAULT_YARD =
+  YARD_SITES.find((y) => y.id === DEFAULT_YARD_ID) ?? YARD_SITES[0]!
 
 export function withSiteDefaults(s: YardSite): YardSite {
   const seed = YARD_SITES.find((y) => y.id === s.id)
@@ -119,6 +120,12 @@ export function yardById(id: string, catalog?: YardSite[]): YardSite {
   return pool.find((y) => y.id === id) ?? pool[0] ?? DEFAULT_YARD
 }
 
+/** Preferred yard when booting or correcting selection — honors DEFAULT_YARD_ID when allowed. */
+export function defaultSelectableYardId(selectable: YardSite[]): YardId {
+  if (selectable.some((y) => y.id === DEFAULT_YARD_ID)) return DEFAULT_YARD_ID
+  return (selectable[0]?.id ?? DEFAULT_YARD_ID) as YardId
+}
+
 export function yardIdForUserSite(site: string, catalog?: YardSite[]): YardId {
   const pool = catalogOf(catalog)
   const s = site.trim().toLowerCase()
@@ -129,8 +136,16 @@ export function yardIdForUserSite(site: string, catalog?: YardSite[]): YardId {
       y.name.toLowerCase() === s,
   )
   if (match) return match.id
-  if (s.includes('sarasota') || s === 'srq') return 'srq'
-  return 'bhd'
+  if (
+    s.includes('petersburg') ||
+    s === 'ptb' ||
+    s.includes('sarasota') ||
+    s === 'srq'
+  ) {
+    return 'ptb'
+  }
+  if (s.includes('groveport') || s === 'bhd' || s === 'gvp') return 'bhd'
+  return DEFAULT_YARD_ID
 }
 
 /**

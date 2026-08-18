@@ -8,11 +8,11 @@ import {
 } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { AccountSettingsModals } from './components/AccountSettingsModals'
+import { HelpModal } from './components/HelpModal'
 import {
   IconAccount,
   IconException,
   IconNotifications,
-  ModalCloseBtn,
 } from './components/ActionIcons'
 import { BrandLogo } from './components/BrandLogo'
 import { MaterialIcon } from './components/MaterialIcon'
@@ -452,21 +452,25 @@ export function AppShell() {
       <div className="shell-main">
         <header className="app-top-header" ref={headerRef}>
           <div className="app-top-search-wrap">
+            <label className="app-top-yard-label" htmlFor="header-site-select">
+              Site
+            </label>
             <div
               className={`app-top-search app-top-yard${
                 availableYards.length <= 1 ? ' is-locked' : ''
               }`}
             >
               <UiSelect
+                id="header-site-select"
                 variant="plain"
                 value={selectedYardId}
                 disabled={yardSwitching || availableYards.length <= 1}
-                aria-label="Select yard"
+                aria-label="Site"
                 searchable={false}
                 leading={<MaterialIcon name="map" size={20} />}
                 options={availableYards.map((yard) => ({
                   value: yard.id,
-                  label: `${yard.name} · ${yard.code}`,
+                  label: yard.name,
                 }))}
                 onChange={handleYardChange}
                 onOpenChange={(open) => {
@@ -599,7 +603,7 @@ export function AppShell() {
                         }`}
                         onClick={() => setNotifFilter(f.id)}
                       >
-                        <MaterialIcon name={f.icon} size={16} />
+                        <MaterialIcon name={f.icon} size={14} />
                         <span>{f.label}</span>
                       </button>
                     ))}
@@ -801,55 +805,7 @@ export function AppShell() {
         onClose={() => setAccountPanel(null)}
       />
 
-      {helpOpen ? (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onClick={() => setHelpOpen(false)}
-        >
-          <div
-            className="modal-panel modal-panel-sm"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="help-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-head">
-              <div>
-                <div className="eyebrow">Support</div>
-                <h2 id="help-title">Help</h2>
-              </div>
-              <ModalCloseBtn onClick={() => setHelpOpen(false)} />
-            </div>
-            <div className="modal-body">
-              <p className="trailer-meta" style={{ marginTop: 0 }}>
-                Smart Yard guides yard ops, cold-chain checks, gate, and
-                exceptions for this site.
-              </p>
-              <ul className="help-list">
-                <li>
-                  Demo sign-in password: <strong>yard-demo</strong>
-                </li>
-                <li>
-                  Use Settings to edit your profile or change your password.
-                </li>
-                <li>
-                  Ask a Platform Admin for role changes or new user accounts.
-                </li>
-              </ul>
-            </div>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setHelpOpen(false)}
-              >
-                Got it
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {helpOpen ? <HelpModal onClose={() => setHelpOpen(false)} /> : null}
     </div>
     {confirmDialog}
     {yardSwitching ? (

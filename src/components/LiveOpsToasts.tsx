@@ -51,7 +51,7 @@ export function LiveOpsToasts() {
           t.status !== 'Departed' && (t.recordStatus ?? 'active') === 'active',
       )
       const numbers = (onSite.length ? onSite : list).map((t) => t.number)
-      const trailer = numbers.length ? pick(numbers) : 'BH-1120'
+      const trailer = numbers.length ? pick(numbers) : 'GVP-1120'
       const laneNames = lanesRef.current.map((l) => l.name)
       const lane = pick(laneNames.length ? laneNames : ['Lane 1', 'Lane 2', 'Lane 3'])
       const slot = pick(['A-04', 'B-11', 'C-08', 'D-03', 'A-18'])

@@ -1,7 +1,4 @@
 import {
-  gateEvents as staticGateEvents,
-  movements as staticMovements,
-  trailers as staticTrailers,
   withMasterDefaults,
   type GateEvent,
   type Movement,
@@ -10,11 +7,14 @@ import {
   type Trailer,
 } from '../data/trailers'
 import { bindSeedRowsToTrailers } from '../data/seedConsistency'
+import { buildAllSiteSeeds } from '../data/siteSeeds'
 import { formatRelativeAgo, formatUsDateTime, formatUsTime } from '../utils/usFormat'
 
 /** Minutes-ago offsets for movement / gate event ordering (newest first). */
-const MOVEMENT_AGE_MIN = [12, 44, 76, 108, 140, 172, 205, 238, 272, 305]
-const GATE_AGE_MIN = [12, 54, 98, 142, 186, 230]
+const GROVEPORT_MOVEMENT_AGE_MIN = [12, 44, 76, 108, 140, 172, 205, 238, 272, 305]
+const GROVEPORT_GATE_AGE_MIN = [12, 54, 98, 142, 186, 230]
+const PETERSBURG_MOVEMENT_AGE_MIN = [15, 38, 62, 86, 110, 134]
+const PETERSBURG_GATE_AGE_MIN = [14, 52, 96, 140, 184, 228]
 
 function parseLastUpdateMinutes(label: string): number | null {
   if (!label || label === '—') return null
@@ -98,15 +98,41 @@ function hydrateGateEvent(g: GateEvent, ageMin: number, now: number): GateEvent 
 }
 
 export function buildLiveSeed(now = Date.now()) {
-  const trailers = staticTrailers.map((t) => hydrateTrailerSeed(t, now))
-  const movements = bindSeedRowsToTrailers(staticMovements, trailers)
-    .map((m, i) => hydrateMovement(m, MOVEMENT_AGE_MIN[i] ?? 360 + i * 20, now))
-    .sort((a, b) => (b.timeMs ?? 0) - (a.timeMs ?? 0))
-  const gateEvents = bindSeedRowsToTrailers(staticGateEvents, trailers).map(
-    (g, i) => hydrateGateEvent(g, GATE_AGE_MIN[i] ?? 240 + i * 30, now),
-  )
+  const bundles = buildAllSiteSeeds()
+  const trailers = bundles
+    .flatMap((bundle) => bundle.trailers)
+    .map((t) => hydrateTrailerSeed(t, now))
 
-  return { trailers, movements, gateEvents }
+  const movements: Movement[] = []
+  const gateEvents: GateEvent[] = []
+
+  for (const bundle of bundles) {
+    const siteTrailers = trailers.filter((t) => t.yardId === bundle.yardId)
+    const movementAges =
+      bundle.yardId === 'ptb'
+        ? PETERSBURG_MOVEMENT_AGE_MIN
+        : GROVEPORT_MOVEMENT_AGE_MIN
+    const gateAges =
+      bundle.yardId === 'ptb' ? PETERSBURG_GATE_AGE_MIN : GROVEPORT_GATE_AGE_MIN
+
+    const boundMovements = bindSeedRowsToTrailers(bundle.movements, siteTrailers)
+    boundMovements.forEach((m, i) => {
+      movements.push(
+        hydrateMovement(m, movementAges[i] ?? 360 + i * 20, now),
+      )
+    })
+
+    const boundGates = bindSeedRowsToTrailers(bundle.gateEvents, siteTrailers)
+    boundGates.forEach((g, i) => {
+      gateEvents.push(hydrateGateEvent(g, gateAges[i] ?? 240 + i * 30, now))
+    })
+  }
+
+  return {
+    trailers,
+    movements: movements.sort((a, b) => (b.timeMs ?? 0) - (a.timeMs ?? 0)),
+    gateEvents,
+  }
 }
 
 export function computeTempStatus(

@@ -30,6 +30,11 @@ export type ManagedUser = {
 export const DEFAULT_USER_PASSWORD = 'yard-demo'
 
 /** Yards a user can be assigned to. Non-admins only see this yard after login. */
+export const GROVEPORT_SITE =
+  YARD_SITES.find((s) => s.id === 'bhd')?.name ?? 'Groveport, Ohio'
+export const PETERSBURG_SITE =
+  YARD_SITES.find((s) => s.id === 'ptb')?.name ?? 'Petersburg, Virginia'
+
 export const USER_SITES = YARD_SITES.map((y) => y.name)
 
 export const DEFAULT_USER_SITE = DEFAULT_YARD.name
@@ -200,8 +205,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'alex.rivera@boarshead.com',
     role: 'admin',
     status: 'active',
-    site: DEFAULT_USER_SITE,
-    sites: [DEFAULT_USER_SITE],
+    site: PETERSBURG_SITE,
+    sites: [PETERSBURG_SITE],
     lastActive: 'Just now',
     phone: '(614) 555-0101',
     password: DEFAULT_USER_PASSWORD,
@@ -212,8 +217,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'morgan.chen@boarshead.com',
     role: 'site_lead',
     status: 'active',
-    site: DEFAULT_USER_SITE,
-    sites: [DEFAULT_USER_SITE],
+    site: PETERSBURG_SITE,
+    sites: [PETERSBURG_SITE],
     lastActive: '12 min ago',
     phone: '(614) 555-0102',
     password: DEFAULT_USER_PASSWORD,
@@ -224,8 +229,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'jordan.hale@boarshead.com',
     role: 'yard_ops',
     status: 'active',
-    site: DEFAULT_USER_SITE,
-    sites: [DEFAULT_USER_SITE],
+    site: PETERSBURG_SITE,
+    sites: [PETERSBURG_SITE],
     lastActive: '3 min ago',
     phone: '(614) 555-0103',
     password: DEFAULT_USER_PASSWORD,
@@ -236,8 +241,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'sam.okonkwo@boarshead.com',
     role: 'qa',
     status: 'active',
-    site: DEFAULT_USER_SITE,
-    sites: [DEFAULT_USER_SITE],
+    site: PETERSBURG_SITE,
+    sites: [PETERSBURG_SITE],
     lastActive: '28 min ago',
     phone: '(614) 555-0104',
     password: DEFAULT_USER_PASSWORD,
@@ -248,8 +253,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'casey.brooks@boarshead.com',
     role: 'gate',
     status: 'active',
-    site: DEFAULT_USER_SITE,
-    sites: [DEFAULT_USER_SITE],
+    site: PETERSBURG_SITE,
+    sites: [PETERSBURG_SITE],
     lastActive: '1 hr ago',
     phone: '(614) 555-0105',
     password: DEFAULT_USER_PASSWORD,
@@ -260,8 +265,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'riley.nguyen@boarshead.com',
     role: 'viewer',
     status: 'active',
-    site: USER_SITES[1] ?? DEFAULT_USER_SITE,
-    sites: [USER_SITES[1] ?? DEFAULT_USER_SITE],
+    site: GROVEPORT_SITE,
+    sites: [GROVEPORT_SITE],
     lastActive: 'Yesterday',
     password: DEFAULT_USER_PASSWORD,
   },
@@ -271,8 +276,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'taylor.singh@boarshead.com',
     role: 'qa',
     status: 'invited',
-    site: DEFAULT_USER_SITE,
-    sites: [DEFAULT_USER_SITE],
+    site: PETERSBURG_SITE,
+    sites: [PETERSBURG_SITE],
     lastActive: 'Invite pending',
     password: DEFAULT_USER_PASSWORD,
   },
@@ -282,8 +287,8 @@ export const seedUsers: ManagedUser[] = [
     email: 'contractor@example.com',
     role: 'viewer',
     status: 'disabled',
-    site: DEFAULT_USER_SITE,
-    sites: [DEFAULT_USER_SITE],
+    site: PETERSBURG_SITE,
+    sites: [PETERSBURG_SITE],
     lastActive: 'Mar 2, 2026',
     password: DEFAULT_USER_PASSWORD,
   },

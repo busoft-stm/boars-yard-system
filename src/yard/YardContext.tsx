@@ -53,6 +53,7 @@ import { useSites } from '../sites/SitesContext'
 import {
   DEFAULT_YARD,
   DEFAULT_YARD_ID,
+  defaultSelectableYardId,
   yardById,
   yardIdForUserSite,
   yardsForUser,
@@ -306,7 +307,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
         setAvailableYards(selectable)
         availableYardsRef.current = selectable
       }
-      let nextId: YardId = selectable[0]?.id ?? DEFAULT_YARD_ID
+      let nextId: YardId = defaultSelectableYardId(selectable)
       if (user) {
         const saved = await loadSelectedYardId(user.id)
         if (saved && selectable.some((y) => y.id === saved)) {
@@ -315,7 +316,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
           const fromSite = yardIdForUserSite(user.site, sites)
           nextId = selectable.some((y) => y.id === fromSite)
             ? fromSite
-            : (selectable[0]?.id ?? DEFAULT_YARD_ID)
+            : defaultSelectableYardId(selectable)
         }
       }
       if (cancelled) return
@@ -344,7 +345,7 @@ export function YardProvider({ children }: { children: ReactNode }) {
     setAvailableYards(selectable)
     availableYardsRef.current = selectable
     if (!selectable.some((y) => y.id === selectedYardIdRef.current)) {
-      const nextId = selectable[0]?.id ?? DEFAULT_YARD_ID
+      const nextId = defaultSelectableYardId(selectable)
       selectedYardIdRef.current = nextId
       setSelectedYardId(nextId)
       void refresh(nextId)

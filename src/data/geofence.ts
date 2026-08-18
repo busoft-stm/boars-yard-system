@@ -21,8 +21,8 @@ export const seedGeofenceEvents: GeofenceEvent[] = [
   {
     id: 'gf-leave-ftl',
     type: 'leave_yard',
-    trailerNumber: 'BH-2440',
-    trailerId: 'bh-2440',
+    trailerNumber: 'GVP-2440',
+    trailerId: 'gvp-2440',
     deviceId: 'USD-1015',
     time: '1:51 PM',
     detail: 'Left yard geofence at gate perimeter · GPS still tracking',
@@ -32,8 +32,8 @@ export const seedGeofenceEvents: GeofenceEvent[] = [
   {
     id: 'gf-enter-demo',
     type: 'enter_yard',
-    trailerNumber: 'BH-1552',
-    trailerId: 'bh-1552',
+    trailerNumber: 'GVP-1552',
+    trailerId: 'gvp-1552',
     time: '10:55 AM',
     detail: 'Entered yard geofence · arrival event for dashboard',
     acknowledged: true,

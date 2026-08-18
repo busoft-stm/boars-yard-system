@@ -61,7 +61,7 @@ export function MobileScan() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="BH-4412 or seal…"
+          placeholder="GVP-4412 or seal…"
           inputMode="search"
         />
       </label>
