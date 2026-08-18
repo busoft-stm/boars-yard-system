@@ -232,14 +232,6 @@ export function YardMapPage() {
         </div>
       </div>
 
-      <div className="meta-chip" style={{ marginBottom: '0.85rem' }}>
-        Occupancy {m.occupancy}% · {m.parked}/{m.capacity} slots ·{' '}
-        {activeZones.length} active zones
-        {parkingZones.length - activeZones.length
-          ? ` · ${parkingZones.length - activeZones.length} disabled`
-          : ''}
-      </div>
-
       <div className="toolbar">
         <div className="filters">
           <button
@@ -262,6 +254,13 @@ export function YardMapPage() {
               {z.status === 'disabled' ? ' · off' : ''}
             </button>
           ))}
+        </div>
+        <div className="meta-chip yard-map-occ">
+          Occupancy {m.occupancy}% · {m.parked}/{m.capacity} slots ·{' '}
+          {activeZones.length} active zones
+          {parkingZones.length - activeZones.length
+            ? ` · ${parkingZones.length - activeZones.length} disabled`
+            : ''}
         </div>
         <div className="legend">
           <span>

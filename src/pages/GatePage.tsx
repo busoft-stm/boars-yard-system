@@ -427,11 +427,6 @@ export function GatePage() {
               Assign unavailable — check in a trailer first, or free a parking
               slot in Yard Map.
             </p>
-          ) : awaiting.length ? (
-            <p className="btn-enabled-hint">
-              {awaiting.length} trailer{awaiting.length === 1 ? '' : 's'} waiting
-              for a parking slot
-            </p>
           ) : null}
         </div>
       </div>

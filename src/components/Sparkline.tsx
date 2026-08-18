@@ -48,7 +48,6 @@ export function Sparkline({
           textAnchor="middle"
           fill="#6f675e"
           fontSize="11"
-          fontFamily="Manrope, sans-serif"
         >
           {c.t}
         </text>

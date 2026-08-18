@@ -640,7 +640,7 @@ function reportDocument(report: GeneratedReport) {
   return `<!doctype html>
   <html><head><meta charset="utf-8"><title>${escapeHtml(report.title)}</title>
   <style>
-    body{font-family:Arial,sans-serif;color:#34302b;margin:32px}
+    body{font-family:'myriad-pro-semiextended','Segoe UI',sans-serif;color:#34302b;margin:32px}
     h1{color:#8f1326;margin-bottom:6px}p{color:#6f685c}
     .summary{display:flex;gap:12px;margin:24px 0}
     .summary div{border:1px solid #d9cfbd;padding:12px 18px;min-width:120px}

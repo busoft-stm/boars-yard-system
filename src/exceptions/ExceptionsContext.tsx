@@ -34,6 +34,7 @@ export type ExceptionRow = {
   assignee: string | null
   slaMin: number
   note: string
+  attachments: string[]
   playbook: PlaybookKind
   playbookStep: PlaybookStep
 }
@@ -216,7 +217,7 @@ function issuesForTrailer(
 
 type ExceptionOverride = Pick<
   ExceptionRow,
-  'status' | 'assigneeId' | 'assignee' | 'note' | 'playbookStep'
+  'status' | 'assigneeId' | 'assignee' | 'note' | 'attachments' | 'playbookStep'
 >
 
 type ExceptionsContextValue = {
@@ -228,7 +229,11 @@ type ExceptionsContextValue = {
   }[]
   assignException: (exceptionId: string, userId: string) => void
   startInspect: (exceptionId: string) => Promise<void>
-  resolveException: (exceptionId: string, note?: string) => Promise<void>
+  resolveException: (
+    exceptionId: string,
+    note?: string,
+    attachments?: string[],
+  ) => Promise<void>
   getAssignment: (trailerId: string) => ExceptionRow | undefined
   getPlaybook: (kind: PlaybookKind) => (typeof PLAYBOOK_DEFS)[PlaybookKind]
 }
@@ -283,6 +288,7 @@ export function ExceptionsProvider({ children }: { children: ReactNode }) {
           assigneeId: over?.assigneeId ?? null,
           assignee: over?.assignee ?? null,
           note: over?.note ?? '',
+          attachments: over?.attachments ?? [],
           playbookStep: over?.playbookStep ?? statusToStep(status),
         })
       }
@@ -308,6 +314,7 @@ export function ExceptionsProvider({ children }: { children: ReactNode }) {
         assigneeId: sam.id,
         assignee: sam.name,
         note: '',
+        attachments: [],
       },
     }))
     setSeededDemo(true)
@@ -325,6 +332,7 @@ export function ExceptionsProvider({ children }: { children: ReactNode }) {
           assigneeId: assignee.id,
           assignee: assignee.name,
           note: prev[exceptionId]?.note ?? '',
+          attachments: prev[exceptionId]?.attachments ?? [],
         },
       }))
     },
@@ -348,6 +356,7 @@ export function ExceptionsProvider({ children }: { children: ReactNode }) {
           assigneeId: prev[exceptionId]?.assigneeId ?? row.assigneeId,
           assignee: prev[exceptionId]?.assignee ?? row.assignee,
           note: prev[exceptionId]?.note ?? row.note,
+          attachments: prev[exceptionId]?.attachments ?? row.attachments,
         },
       }))
     },
@@ -355,7 +364,7 @@ export function ExceptionsProvider({ children }: { children: ReactNode }) {
   )
 
   const resolveException = useCallback(
-    async (exceptionId: string, note?: string) => {
+    async (exceptionId: string, note?: string, attachments?: string[]) => {
       const row = derived.find((r) => r.id === exceptionId)
       if (row) {
         const def = PLAYBOOK_DEFS[row.playbook]
@@ -382,6 +391,10 @@ export function ExceptionsProvider({ children }: { children: ReactNode }) {
             note?.trim() ||
             prev[exceptionId]?.note ||
             'Resolved · resume operations',
+          attachments:
+            attachments?.length
+              ? attachments
+              : prev[exceptionId]?.attachments ?? row?.attachments ?? [],
         },
       }))
     },

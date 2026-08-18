@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { OwnBadge, StatusBadge, formatTemp } from '../components/Badges'
 import { ModalCloseBtn } from '../components/ActionIcons'
@@ -26,6 +26,7 @@ import type { Trailer } from '../data/trailers'
 import { deriveTelemetrySource, trailerLocationLabel } from '../data/trailers'
 import { TelemetrySourceBadge } from '../components/OemBadges'
 import { UiSelect } from '../components/UiSelect'
+import { MaterialIcon } from '../components/MaterialIcon'
 
 function statusBadgeClass(status: ExceptionStatus) {
   if (status === 'resolved') return 'ok'
@@ -43,6 +44,27 @@ function statusLabel(status: ExceptionStatus) {
 
 function ownershipLabel(ownership: Trailer['ownership']) {
   return ownership === 'bh' ? 'BH-owned' : 'Carrier'
+}
+
+function formatFileSize(size: number) {
+  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`
+  if (size >= 1024) return `${Math.round(size / 1024)} KB`
+  return `${size} B`
+}
+
+function formatFileDate(ts: number) {
+  return new Date(ts).toLocaleDateString('en-US')
+}
+
+function resolveHeadline(reason: string) {
+  if (reason.toLowerCase().includes('offline')) return 'Device offline'
+  return reason
+}
+
+type ResolveUploadItem = {
+  id: string
+  file: File
+  category: string
 }
 
 function PlaybookStepper({ current }: { current: PlaybookStep }) {
@@ -64,6 +86,17 @@ function PlaybookStepper({ current }: { current: PlaybookStep }) {
 }
 
 export function AlertsPage() {
+  const RESOLVE_FILE_ACCEPT =
+    '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt'
+  const resolveFileInputId = useId()
+  const resolveFileCategoryOptions = [
+    { value: '', label: 'Choose category' },
+    { value: 'photo', label: 'Photo evidence' },
+    { value: 'temperature', label: 'Temperature log' },
+    { value: 'document', label: 'Supporting document' },
+    { value: 'invoice', label: 'Invoice / receipt' },
+  ]
+  const resolveFileInputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
   const { user } = useAuth()
   const { success, error: showError } = useSnackbar()
@@ -82,8 +115,42 @@ export function AlertsPage() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [resolveId, setResolveId] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  const [resolveFiles, setResolveFiles] = useState<ResolveUploadItem[]>([])
+  const [resolveDragActive, setResolveDragActive] = useState(false)
   const [inspectBusy, setInspectBusy] = useState<string | null>(null)
   const [resolveBusy, setResolveBusy] = useState(false)
+  const [resolveSessionKey, setResolveSessionKey] = useState(0)
+
+  const resetResolveForm = useCallback(() => {
+    setNote('')
+    setResolveFiles([])
+    setResolveDragActive(false)
+    if (resolveFileInputRef.current) {
+      resolveFileInputRef.current.value = ''
+    }
+  }, [])
+
+  const closeResolveModal = useCallback(() => {
+    if (resolveBusy) return
+    setResolveId(null)
+    setResolveSessionKey((prev) => prev + 1)
+    resetResolveForm()
+  }, [resolveBusy, resetResolveForm])
+
+  const openResolveModal = useCallback((exceptionId: string) => {
+    setResolveSessionKey((prev) => prev + 1)
+    setResolveId(exceptionId)
+    resetResolveForm()
+  }, [resetResolveForm])
+
+  const openResolveFilePicker = useCallback(() => {
+    if (resolveBusy) return
+    resolveFileInputRef.current?.click()
+  }, [resolveBusy])
+
+  useEffect(() => {
+    if (!resolveId) resetResolveForm()
+  }, [resolveId, resetResolveForm])
 
   const enriched = useMemo(() => {
     return rows
@@ -241,7 +308,13 @@ export function AlertsPage() {
     if (!resolveId) return
     setResolveBusy(true)
     try {
-      await resolveException(resolveId, note)
+      await resolveException(
+        resolveId,
+        note,
+        resolveFiles.map((item) =>
+          item.category ? `${item.file.name} (${item.category})` : item.file.name,
+        ),
+      )
       const row = rows.find((r) => r.id === resolveId)
       const t = trailers.find((x) => x.id === row?.trailerId)
       success(
@@ -250,12 +323,47 @@ export function AlertsPage() {
           : 'Exception resolved · resume operations',
       )
       setResolveId(null)
-      setNote('')
+      setResolveSessionKey((prev) => prev + 1)
+      resetResolveForm()
     } catch {
       showError('Could not resolve exception.')
     } finally {
       setResolveBusy(false)
     }
+  }
+
+  function handleResolveFiles(nextFiles: File[] | FileList | null) {
+    const files = nextFiles ? Array.from(nextFiles) : []
+    if (!files.length) return
+    setResolveFiles((prev) => {
+      const merged = [...prev]
+      for (const file of files) {
+        const exists = merged.some(
+          (item) =>
+            item.file.name === file.name &&
+            item.file.size === file.size &&
+            item.file.lastModified === file.lastModified,
+        )
+        if (!exists) {
+          merged.push({
+            id: `${file.name}-${file.size}-${file.lastModified}`,
+            file,
+            category: '',
+          })
+        }
+      }
+      return merged
+    })
+  }
+
+  function removeResolveFile(index: number) {
+    setResolveFiles((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  function setResolveFileCategory(index: number, category: string) {
+    setResolveFiles((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, category } : item)),
+    )
   }
 
   return (
@@ -427,6 +535,11 @@ export function AlertsPage() {
                         {row.note}
                       </div>
                     ) : null}
+                    {resolved && row.attachments.length ? (
+                      <div className="trailer-meta" style={{ marginTop: 4 }}>
+                        Attachments: {row.attachments.join(', ')}
+                      </div>
+                    ) : null}
                   </td>
                   <td>
                     <div className="btn-row">
@@ -445,8 +558,7 @@ export function AlertsPage() {
                           type="button"
                           className="btn btn-primary"
                           onClick={() => {
-                            setResolveId(row.id)
-                            setNote('')
+                            openResolveModal(row.id)
                           }}
                         >
                           Resolve
@@ -495,62 +607,224 @@ export function AlertsPage() {
         <div
           className="modal-backdrop"
           role="presentation"
-          onClick={() => !resolveBusy && setResolveId(null)}
+          onClick={closeResolveModal}
         >
           <div
-            className="modal-panel modal-panel-sm"
+            key={`${resolveId}-${resolveSessionKey}`}
+            className="modal-panel modal-panel-sm resolve-modal-panel"
             role="dialog"
             aria-modal="true"
             aria-labelledby="resolve-exception-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="modal-head">
-              <div>
-                <div className="eyebrow">{resolvePlaybook.title}</div>
-                <h2 id="resolve-exception-title">{resolveTrailer.number}</h2>
+            <div className="modal-head resolve-modal-head">
+              <div className="resolve-modal-head-main">
+                <div className="resolve-modal-head-icon" aria-hidden>
+                  <MaterialIcon name="sensors_off" size={24} />
+                </div>
+                <div>
+                  <div className="eyebrow">{resolveHeadline(resolveRow.reason)}</div>
+                  <h2 id="resolve-exception-title">{resolveTrailer.number}</h2>
+                  <p className="resolve-modal-subtitle">
+                    {resolveRow.reason}
+                    {resolveRow.assignee ? ` · ${resolveRow.assignee}` : ''}
+                  </p>
+                </div>
               </div>
-              <ModalCloseBtn
-                onClick={() => !resolveBusy && setResolveId(null)}
-              />
+              <ModalCloseBtn onClick={closeResolveModal} />
             </div>
             <div className="modal-body">
-              <p className="role-info-lead" style={{ marginTop: 0 }}>
-                {resolveRow.reason}
-                {resolveRow.assignee ? ` · ${resolveRow.assignee}` : ''}
-              </p>
               <PlaybookStepper current={resolveRow.playbookStep} />
-              <p className="trailer-meta" style={{ marginTop: '0.75rem' }}>
-                {resolvePlaybook.resumeHint}
-              </p>
+              <div className="resolve-playbook-banner">
+                <div className="resolve-playbook-copy">
+                  <span className="resolve-playbook-icon" aria-hidden>
+                    <MaterialIcon name="info" size={18} />
+                  </span>
+                  <span>{resolvePlaybook.resumeHint}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost resolve-playbook-action"
+                  onClick={() => navigate(`/trailer/${resolveTrailer.id}`)}
+                >
+                  View device details
+                  <MaterialIcon name="chevron_right" size={18} />
+                </button>
+              </div>
               <label className="field">
                 <span>Resolution notes</span>
-                <input
-                  className="search"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Action taken…"
-                  autoFocus
-                  disabled={resolveBusy}
-                />
+                <div className="resolve-notes-wrap">
+                  <textarea
+                    className="search resolve-notes-input"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value.slice(0, 500))}
+                    placeholder="Add notes about the action taken..."
+                    autoFocus
+                    disabled={resolveBusy}
+                    rows={4}
+                    maxLength={500}
+                  />
+                  <span className="resolve-notes-count">{note.length}/500</span>
+                </div>
               </label>
+              <div className="field">
+                <span>Attachments</span>
+                <input
+                  id={resolveFileInputId}
+                  ref={resolveFileInputRef}
+                  type="file"
+                  className="resolve-upload-input"
+                  accept={RESOLVE_FILE_ACCEPT}
+                  multiple
+                  disabled={resolveBusy}
+                  onChange={(e) => {
+                    handleResolveFiles(
+                      e.currentTarget.files ? Array.from(e.currentTarget.files) : [],
+                    )
+                    e.currentTarget.value = ''
+                  }}
+                />
+                <div
+                  className={`resolve-upload-box${
+                    resolveDragActive ? ' is-drag-active' : ''
+                  }`}
+                  role="button"
+                  tabIndex={resolveBusy ? -1 : 0}
+                  aria-disabled={resolveBusy}
+                  onClick={openResolveFilePicker}
+                  onKeyDown={(e) => {
+                    if (resolveBusy) return
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      openResolveFilePicker()
+                    }
+                  }}
+                  onDragEnter={(e) => {
+                    e.preventDefault()
+                    setResolveDragActive(true)
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    setResolveDragActive(true)
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault()
+                    setResolveDragActive(false)
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setResolveDragActive(false)
+                    handleResolveFiles(e.dataTransfer.files)
+                  }}
+                >
+                  <span className="resolve-upload-icon" aria-hidden>
+                    <MaterialIcon name="cloud_upload" size={22} />
+                  </span>
+                  <strong>
+                    Drag and drop files here or{' '}
+                    <button
+                      type="button"
+                      className="resolve-upload-browse"
+                      disabled={resolveBusy}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openResolveFilePicker()
+                      }}
+                    >
+                      Browse
+                    </button>
+                  </strong>
+                  <span className="field-hint">
+                    Supported formats: PDF, images, Word, Excel, CSV, TXT
+                  </span>
+                  <span className="resolve-upload-count">
+                    {resolveFiles.length
+                      ? `${resolveFiles.length} file${
+                          resolveFiles.length === 1 ? '' : 's'
+                        } selected`
+                      : 'Max file size: 25 MB'}
+                  </span>
+                </div>
+              </div>
+              {resolveFiles.length ? (
+                <div className="resolve-upload-list">
+                  <div className="resolve-upload-list-title">
+                    Selected files ({resolveFiles.length})
+                  </div>
+                  {resolveFiles.map((item, index) => (
+                    <div key={item.id} className="resolve-upload-item">
+                      <div className="resolve-upload-file">
+                        <span className="resolve-upload-file-icon" aria-hidden>
+                          <MaterialIcon name="description" size={22} />
+                        </span>
+                        <div className="resolve-upload-file-copy">
+                          <strong>{item.file.name}</strong>
+                          <span>
+                            {formatFileDate(item.file.lastModified)} ·{' '}
+                            {formatFileSize(item.file.size)}
+                          </span>
+                          <em>
+                            <MaterialIcon name="check_circle" size={16} />
+                            Ready
+                          </em>
+                        </div>
+                      </div>
+                      <div className="resolve-upload-file-category">
+                        <UiSelect
+                          variant="compact"
+                          value={item.category}
+                          placeholder="Choose category"
+                          options={resolveFileCategoryOptions}
+                          onChange={(value) =>
+                            setResolveFileCategory(index, value)
+                          }
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="resolve-upload-remove"
+                        disabled={resolveBusy}
+                        onClick={() => removeResolveFile(index)}
+                        aria-label={`Remove ${item.file.name}`}
+                      >
+                        <MaterialIcon name="close" size={18} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={resolveBusy}
-                onClick={() => setResolveId(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={resolveBusy}
-                onClick={() => void confirmResolve()}
-              >
-                {resolveBusy ? 'Saving…' : 'Resolve & resume'}
-              </button>
+            <div className="modal-actions resolve-modal-actions">
+              <div className="resolve-tip">
+                <span className="resolve-tip-icon" aria-hidden>
+                  <MaterialIcon name="lightbulb" size={18} />
+                </span>
+                <div>
+                  <strong>Tip</strong>
+                  <span>Adding notes and attachments helps your team resolve faster.</span>
+                </div>
+              </div>
+              <div className="resolve-modal-buttons">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={resolveBusy}
+                  onClick={closeResolveModal}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={resolveBusy}
+                  onClick={() => void confirmResolve()}
+                >
+                  {resolveBusy ? 'Saving…' : 'Resolve & resume'}
+                  {!resolveBusy ? (
+                    <MaterialIcon name="chevron_right" size={18} />
+                  ) : null}
+                </button>
+              </div>
             </div>
           </div>
         </div>

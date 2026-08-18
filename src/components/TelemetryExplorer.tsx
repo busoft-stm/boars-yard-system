@@ -329,7 +329,6 @@ function TelemetryChart({
                 textAnchor="end"
                 fill="#6f675e"
                 fontSize="11"
-                fontFamily="Manrope, sans-serif"
               >
                 {v.toFixed(0)}°
               </text>
@@ -368,7 +367,6 @@ function TelemetryChart({
               textAnchor="middle"
               fill="#6f675e"
               fontSize="10"
-              fontFamily="Manrope, sans-serif"
             >
               {c.s.label}
             </text>
